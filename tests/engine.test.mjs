@@ -12,6 +12,7 @@ import { LEVELS, validateLevel } from '../src/levels.js';
 import { GameEngine } from '../src/engine.js';
 import { AudioEngine } from '../src/audio.js';
 import { GameRenderer } from '../src/renderer.js';
+import { PokiAdapter } from '../src/poki.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1790,20 +1791,331 @@ test('RENDERER: renders all 8 levels (including Hard-mode disabled checkpoints) 
   renderer.dispose();
 });
 
+test('REWARDS: grantShield caps at 1, blocks spike & wisp (never pit), survives checkpoint respawn, resets on full restart', () => {
+  const lvSpike = makeSimpleLevel({
+    spawn: { x: 200, y: 414 },
+    spikes: [{ x: 200, y: 416, w: 32, h: 32, dir: 'up' }],
+  });
+  const events = [];
+  const engine = new GameEngine({ levels: [lvSpike], onEvent: (t, p) => events.push({ t, p }) });
+  assert.equal(engine.getSnapshot().shields, 0);
+  // Not on TITLE
+  assert.equal(engine.grantShield(1), false);
+  assert.equal(engine.getSnapshot().shields, 0);
+
+  engine.startLevel(0);
+  assert.equal(engine.grantShield(1), true);
+  assert.equal(engine.getSnapshot().shields, 1);
+  assert.equal(engine.getSnapshot().player.shields, 1);
+  // Capped at 1
+  assert.equal(engine.grantShield(1), false);
+  assert.equal(engine.getSnapshot().shields, 1);
+  assert.equal(events.filter((e) => e.t === 'reward' && e.p.type === 'shield').length, 1);
+
+  // Also allowed in PAUSED
+  engine.restartLevel({ keepCheckpoint: false });
+  assert.equal(engine.getSnapshot().shields, 0, 'Full restart resets shields');
+  engine.togglePause();
+  assert.equal(engine.grantShield(1), true, 'grantShield must work while PAUSED');
+  assert.equal(engine.getSnapshot().shields, 1);
+  engine.togglePause();
+
+  // Blocks 1 spike hit without dying, emits shield_break, grants >= 1.2s invuln
+  events.length = 0;
+  stepFrames(engine, 5, {});
+  assert.equal(engine.getSnapshot().deaths, 0, 'Shield must block spike death');
+  assert.equal(engine.getSnapshot().shields, 0, 'Shield must be consumed on hit');
+  assert.ok(engine.getSnapshot().player.invulnTimer >= 1.0, `Expected >=1.0s invuln after shield break, got ${engine.getSnapshot().player.invulnTimer}`);
+  assert.equal(events.filter((e) => e.t === 'shield_break').length, 1);
+
+  // Blocks 1 wisp hit
+  const lvWisp = makeSimpleLevel({
+    spawn: { x: 200, y: 414 },
+    wisps: [{ id: 'w1', x: 212, y: 426, r: 16, minX: 200, maxX: 224, speed: 10, bobAmp: 0, bobFreq: 1 }],
+  });
+  const eWisp = new GameEngine({ levels: [lvWisp] });
+  eWisp.startLevel(0);
+  eWisp.grantShield(1);
+  stepFrames(eWisp, 5, {});
+  assert.equal(eWisp.getSnapshot().deaths, 0, 'Shield must block wisp death');
+  assert.equal(eWisp.getSnapshot().shields, 0);
+
+  // Does NOT block falling into pit
+  const lvPit = makeSimpleLevel({ spawn: { x: 200, y: 500 }, solids: [{ x: 0, y: 448, w: 100, h: 92 }] });
+  const ePit = new GameEngine({ levels: [lvPit] });
+  ePit.startLevel(0);
+  ePit.grantShield(1);
+  stepFrames(ePit, 40, {});
+  assert.ok(ePit.getSnapshot().deaths >= 1, 'Pit fall must still kill even with shield');
+
+  // Survives checkpoint respawn, clears on goToTitle/startLevel
+  eWisp.startLevel(0);
+  eWisp.grantShield(1);
+  eWisp.respawnAtCheckpoint();
+  assert.equal(eWisp.getSnapshot().shields, 1, 'Shield must survive checkpoint respawn');
+  eWisp.goToTitle();
+  assert.equal(eWisp.getSnapshot().shields, 0, 'goToTitle must reset shield');
+});
+
+test('REWARDS: unlockNextLevel and skipLevel persist, emit reward, and respect bounds/TITLE', () => {
+  const storage = makeMemoryStorage();
+  const events = [];
+  const lvs = [makeSimpleLevel({ id: 0 }), makeSimpleLevel({ id: 1 }), makeSimpleLevel({ id: 2 })];
+  const engine = new GameEngine({ levels: lvs, storage, onEvent: (t, p) => events.push({ t, p }) });
+
+  // skipLevel on TITLE returns false
+  assert.equal(engine.skipLevel(), false);
+
+  // unlockNextLevel increments up to max
+  const u1 = engine.unlockNextLevel();
+  assert.deepEqual(u1, { unlocked: true, unlockedLevel: 1 });
+  const u2 = engine.unlockNextLevel();
+  assert.deepEqual(u2, { unlocked: true, unlockedLevel: 2 });
+  const u3 = engine.unlockNextLevel();
+  assert.deepEqual(u3, { unlocked: false, unlockedLevel: 2 });
+  assert.equal(engine.getSaveData().unlockedLevel, 2);
+
+  // skipLevel advances and persists
+  const s2 = makeMemoryStorage();
+  const e2 = new GameEngine({ levels: lvs, storage: s2, onEvent: (t, p) => events.push({ t, p }) });
+  e2.startLevel(0);
+  assert.equal(e2.skipLevel(), true);
+  assert.equal(e2.getSnapshot().levelIndex, 1);
+  assert.equal(e2.getSaveData().unlockedLevel, 1);
+  assert.equal(e2.skipLevel(), true);
+  assert.equal(e2.getSnapshot().levelIndex, 2);
+  assert.equal(e2.getSaveData().unlockedLevel, 2);
+  // Final level cannot be skipped
+  assert.equal(e2.skipLevel(), false);
+  assert.ok(events.filter((e) => e.t === 'reward' && e.p.type === 'skip').length === 2);
+});
+
+test('AUDIO: setAdMuted silences independently without clobbering user mute or volume, and plays shield_break/reward', () => {
+  const orig = globalThis.AudioContext;
+  let oscCount = 0;
+  const masterGains = [];
+  const makeParam = () => ({
+    value: 1,
+    setValueAtTime(v) { this.value = v; },
+    setTargetAtTime(v) { this.value = v; },
+    exponentialRampToValueAtTime() {},
+    linearRampToValueAtTime() {},
+  });
+  const makeNode = () => ({
+    connect() { return this; },
+    disconnect() {},
+    start() {},
+    stop() {},
+    gain: makeParam(),
+    frequency: makeParam(),
+    Q: makeParam(),
+    delayTime: makeParam(),
+    pan: makeParam(),
+    type: 'sine',
+    threshold: makeParam(),
+    knee: makeParam(),
+    ratio: makeParam(),
+    attack: makeParam(),
+    release: makeParam(),
+    buffer: null,
+    onended: null,
+  });
+  globalThis.AudioContext = class MockAudioContext {
+    constructor() { this.state = 'running'; this.currentTime = 0; this.sampleRate = 44100; this.destination = {}; }
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+    createGain() { const n = makeNode(); masterGains.push(n); return n; }
+    createOscillator() { oscCount += 1; return makeNode(); }
+    createBiquadFilter() { return makeNode(); }
+    createDynamicsCompressor() { return makeNode(); }
+    createDelay() { return makeNode(); }
+    createStereoPanner() { return makeNode(); }
+    createBuffer(ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+    createBufferSource() { return makeNode(); }
+  };
+
+  try {
+    const audio = new AudioEngine({ muted: false, volume: 0.8 });
+    audio.unlock();
+    assert.equal(audio.isAdMuted(), false);
+    audio.play('shield_break');
+    audio.play('reward');
+    assert.ok(oscCount > 0, 'shield_break/reward should schedule oscillators');
+
+    const beforeAd = oscCount;
+    audio.setAdMuted(true);
+    assert.equal(audio.isAdMuted(), true);
+    assert.equal(audio.isMuted(), false, 'setAdMuted must not alter user mute preference');
+    audio.play('jump');
+    audio.play('reward');
+    assert.equal(oscCount, beforeAd, 'Audio must not play while ad-muted');
+
+    audio.setAdMuted(false);
+    assert.equal(audio.isAdMuted(), false);
+    assert.equal(audio.getVolume(), 0.8);
+    audio.play('jump');
+    assert.ok(oscCount > beforeAd, 'Audio should resume after ad-mute clears');
+
+    // User mute stays muted even after ad-mute turns off
+    audio.setMuted(true);
+    audio.setAdMuted(true);
+    audio.setAdMuted(false);
+    assert.equal(audio.isMuted(), true, 'User mute preference must survive ad break');
+    audio.dispose();
+  } finally {
+    if (orig === undefined) delete globalThis.AudioContext;
+    else globalThis.AudioContext = orig;
+  }
+
+  // Node fallback (no AudioContext)
+  const nodeAudio = new AudioEngine();
+  assert.doesNotThrow(() => nodeAudio.setAdMuted(true));
+  assert.equal(nodeAudio.isAdMuted(), true);
+  assert.doesNotThrow(() => nodeAudio.play('shield_break'));
+  assert.doesNotThrow(() => nodeAudio.play('reward'));
+  assert.doesNotThrow(() => nodeAudio.setAdMuted(false));
+});
+
+test('RENDERER: renders active Lantern Shield aura without mutating snapshot', () => {
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const ctx = {
+    save: noop, restore: noop, scale: noop, translate: noop, rotate: noop, transform: noop, setTransform: noop,
+    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, arc: noop, ellipse: noop, rect: noop, roundRect: noop,
+    quadraticCurveTo: noop, bezierCurveTo: noop, fill: noop, stroke: noop, clip: noop, clearRect: noop,
+    fillRect: noop, strokeRect: noop, fillText: noop, strokeText: noop, setLineDash: noop,
+    createLinearGradient: () => grad, createRadialGradient: () => grad,
+    measureText: () => ({ width: 20 }),
+  };
+  const canvas = { width: 0, height: 0, getContext: () => ctx, style: {} };
+  const renderer = new GameRenderer(canvas);
+  renderer.resize(1280, 720, 1);
+
+  const engine = new GameEngine({ levels: LEVELS });
+  engine.startLevel(0);
+  engine.grantShield(1);
+  const snap = engine.getSnapshot();
+  assert.equal(snap.shields, 1);
+  const before = JSON.stringify(snap);
+  assert.doesNotThrow(() => renderer.render(snap));
+  assert.equal(JSON.stringify(snap), before);
+  renderer.dispose();
+});
+
+test('POKI: PokiAdapter handles missing SDK safely and enforces strict Poki lifecycle invariants', async () => {
+  // 1. Missing/adblocked SDK never throws or rejects
+  const adMuteEvents = [];
+  const adStateEvents = [];
+  const blocked = new PokiAdapter({
+    sdk: null,
+    onAdMuteChange: (m) => adMuteEvents.push(m),
+    onAdStateChange: (s) => adStateEvents.push(s),
+  });
+  assert.equal(blocked.isAvailable(), false);
+  await blocked.init();
+  blocked.gameLoadingFinished();
+  blocked.gameplayStart();
+  blocked.gameplayStop();
+  let started = false;
+  let ended = false;
+  const shown = await blocked.commercialBreak({ onStart: () => { started = true; }, onEnd: () => { ended = true; } });
+  assert.equal(shown, false);
+  assert.equal(started, false, 'onStart must not fire when SDK is missing');
+  assert.equal(ended, false, 'onEnd must stay symmetric with onStart when SDK is missing');
+  assert.equal(await blocked.rewardedBreak(), false);
+  assert.equal(blocked.isInAdBreak(), false);
+
+  // 2. Full mock SDK lifecycle
+  const calls = [];
+  const muteLog = [];
+  const stateLog = [];
+  let rewardedResult = true;
+  let shouldReject = false;
+  const mockSdk = {
+    init: async () => { calls.push('init'); },
+    gameLoadingFinished: () => { calls.push('loadingFinished'); },
+    gameplayStart: () => { calls.push('start'); },
+    gameplayStop: () => { calls.push('stop'); },
+    commercialBreak: async () => {
+      calls.push('commercial');
+      if (shouldReject) throw new Error('ad failed');
+    },
+    rewardedBreak: async () => {
+      calls.push('rewarded');
+      if (shouldReject) throw new Error('ad failed');
+      return rewardedResult;
+    },
+    openExternalLink: (u) => { calls.push(`link:${u}`); },
+  };
+
+  const adapter = new PokiAdapter({
+    sdk: mockSdk,
+    onAdMuteChange: (m) => muteLog.push(m),
+    onAdStateChange: (s) => stateLog.push(s),
+  });
+  assert.equal(adapter.isAvailable(), true);
+  await adapter.init();
+  adapter.gameLoadingFinished();
+  adapter.gameLoadingFinished(); // duplicate ignored
+  assert.equal(calls.filter((c) => c === 'loadingFinished').length, 1);
+
+  // First commercialBreak on entry skips (before first gameplayStart)
+  await adapter.commercialBreak();
+  assert.equal(calls.filter((c) => c === 'commercial').length, 0, 'First entry commercialBreak must be skipped');
+
+  // Strict non-duplicate gameplayStart / gameplayStop
+  adapter.gameplayStart();
+  adapter.gameplayStart();
+  adapter.gameplayStop();
+  adapter.gameplayStop();
+  assert.deepEqual(calls.filter((c) => c === 'start' || c === 'stop'), ['start', 'stop']);
+
+  // Second commercialBreak runs, mutes & restores, stops active gameplay
+  adapter.gameplayStart();
+  await adapter.commercialBreak();
+  assert.equal(calls.filter((c) => c === 'commercial').length, 1);
+  assert.equal(adapter.isGameplayActive(), false);
+  assert.equal(adapter.isInAdBreak(), false);
+  assert.deepEqual(muteLog.slice(-2), [true, false]);
+
+  // Rewarded break returns true only on strict === true and skips immediately following commercialBreak
+  rewardedResult = true;
+  assert.equal(await adapter.rewardedBreak(), true);
+  await adapter.commercialBreak();
+  assert.equal(calls.filter((c) => c === 'commercial').length, 1, 'Commercial break immediately after rewarded break must be skipped');
+
+  // Truthy non-boolean rewardedBreak must return false
+  rewardedResult = 'yes';
+  assert.equal(await adapter.rewardedBreak(), false);
+
+  // Rejection still cleans up mute/lock in finally
+  shouldReject = true;
+  let endCalledAfterErr = false;
+  await adapter.commercialBreak({ onEnd: () => { endCalledAfterErr = true; } });
+  assert.equal(endCalledAfterErr, true);
+  assert.equal(adapter.isInAdBreak(), false);
+  assert.equal(muteLog[muteLog.length - 1], false);
+  assert.equal(await adapter.rewardedBreak(), false);
+  assert.equal(adapter.isInAdBreak(), false);
+});
+
 // =============================================================================
 // 6. BUNDLER INTEGRITY CHECK
 // =============================================================================
 
-test('BUNDLE: dist/lantern-run.html exists, parses cleanly, has no unresolved import/export or external URLs', () => {
+const OFFICIAL_POKI_SDK_URL = 'https://game-cdn.poki.com/scripts/v2/poki-sdk.js';
+
+test('BUNDLE: dist/lantern-run.html exists, parses cleanly, has no unresolved import/export or unexpected external URLs', () => {
   assert.ok(fs.existsSync(DIST_HTML), `Missing bundled file: ${DIST_HTML}`);
   const html = fs.readFileSync(DIST_HTML, 'utf8');
   assert.ok(html.length > 10000, `Bundle unexpectedly small: ${html.length} bytes`);
 
-  // Extract inline <script> blocks
-  const scriptMatches = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
-  assert.ok(scriptMatches.length >= 1, 'No inline <script> tag found in bundled HTML');
+  // Extract inline <script> blocks (skip external Poki SDK tag)
+  const scriptMatches = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  const inlineScripts = scriptMatches.filter(([, attrs]) => !/\bsrc\s*=/i.test(attrs));
+  assert.ok(inlineScripts.length >= 1, 'No inline <script> tag found in bundled HTML');
 
-  for (const [, code] of scriptMatches) {
+  for (const [, , code] of inlineScripts) {
     // Check no stray ES module import/export lines at statement start
     const badImport = code.match(/^\s*import\s+(?:[\w*{}\s,]+\s+from\s+)?['"][^'"]+['"]/m);
     assert.equal(badImport, null, `Found unresolved import statement in bundle: ${badImport?.[0]}`);
@@ -1814,11 +2126,11 @@ test('BUNDLE: dist/lantern-run.html exists, parses cleanly, has no unresolved im
     assert.doesNotThrow(() => new Function(code), 'Bundled JS failed syntax parse');
   }
 
-  // No external CDN/asset requests
-  const extAssets = html.match(/(?:src|href)\s*=\s*['"](?:https?:)?\/\//gi);
-  assert.equal(extAssets, null, `Found external asset reference in bundle: ${extAssets?.join(', ')}`);
+  // Only allow the single official Poki SDK v2 URL
+  const extAssets = [...html.matchAll(/(?:src|href)\s*=\s*['"]((?:https?:)?\/\/[^'"]+)['"]/gi)].map((m) => m[1]);
+  assert.deepEqual(extAssets, [OFFICIAL_POKI_SDK_URL], `Unexpected external asset URLs in bundle: ${extAssets.join(', ')}`);
 
-  // Artifact copy matches dist byte-for-byte if present
+  // Artifact copy matches dist byte-for-byte
   assert.ok(fs.existsSync(ARTIFACT_HTML), `Missing artifact HTML copy: ${ARTIFACT_HTML}`);
   const artifactHtml = fs.readFileSync(ARTIFACT_HTML, 'utf8');
   assert.equal(artifactHtml, html, 'Artifact HTML copy does not match dist/lantern-run.html');

@@ -208,6 +208,7 @@ export class GameEngine {
     this.dashDir = 1;
     this.wasGrounded = false;
     this.lastClearWasNewBest = false;
+    this.shields = 0;
 
     this._loadLevel(0, { keepCheckpoint: false, resetDeaths: true, resetTime: true });
     this._snapCamera();
@@ -303,6 +304,62 @@ export class GameEngine {
     return true;
   }
 
+  grantShield(count = 1) {
+    if (this.state !== GAME_STATES.PLAYING && this.state !== GAME_STATES.PAUSED) {
+      return false;
+    }
+    if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) {
+      return false;
+    }
+    const prev = this.shields;
+    this.shields = Math.min(1, prev + Math.floor(count));
+    if (this.shields === prev) {
+      return false;
+    }
+    this._emit('reward', { type: 'shield', shields: this.shields });
+    if (this.player) {
+      const cx = this.player.x + this.player.w / 2;
+      const cy = this.player.y + this.player.h / 2;
+      this._spawnPopup(cx, this.player.y - 10, 'SHIELD!', '#ffe599');
+      this._spawnParticles(cx, cy, 18, {
+        color: '#82ffd9',
+        speedMin: 45,
+        speedMax: 155,
+        sizeMin: 2,
+        sizeMax: 4.5,
+        lifeMin: 0.28,
+        lifeMax: 0.62,
+        gravity: -20,
+      });
+    }
+    return true;
+  }
+
+  unlockNextLevel() {
+    const maxIdx = this.levels.length - 1;
+    if (this.saveData.unlockedLevel < maxIdx) {
+      this.saveData.unlockedLevel += 1;
+      this._persistSave();
+      this._emit('reward', { type: 'unlock', unlockedLevel: this.saveData.unlockedLevel });
+      return { unlocked: true, unlockedLevel: this.saveData.unlockedLevel };
+    }
+    return { unlocked: false, unlockedLevel: this.saveData.unlockedLevel };
+  }
+
+  skipLevel() {
+    if (this.state === GAME_STATES.TITLE || this.levelIndex >= this.levels.length - 1) {
+      return false;
+    }
+    const toLevel = this.levelIndex + 1;
+    if (this.saveData.unlockedLevel < toLevel) {
+      this.saveData.unlockedLevel = toLevel;
+      this._persistSave();
+    }
+    this._emit('reward', { type: 'skip', toLevel });
+    this.startLevel(toLevel);
+    return true;
+  }
+
   _loadSave() {
     if (!this.storage || typeof this.storage.getItem !== 'function') {
       return createDefaultSave();
@@ -351,6 +408,9 @@ export class GameEngine {
     this.shakeMag = 0;
     this.transitionAlpha = 0.45;
     this.lastClearWasNewBest = false;
+    if (!keepCheckpoint) {
+      this.shields = 0;
+    }
     this.particles = [];
     this.popups = [];
 
@@ -1496,7 +1556,11 @@ export class GameEngine {
     const spikes = this.level.spikes || [];
     for (const sp of spikes) {
       if (rectsOverlap(p, getSpikeHitbox(sp, forgiveness))) {
-        this._killPlayer('spike');
+        if (this.shields > 0) {
+          this._consumeShield('spike');
+        } else {
+          this._killPlayer('spike');
+        }
         return;
       }
     }
@@ -1504,10 +1568,35 @@ export class GameEngine {
     const wispScale = clamp(WISP_HITBOX_SCALE / forgiveness, 0.5, 0.96);
     for (const w of this.wisps) {
       if (circleRectOverlap(w.x, w.y, w.r * wispScale, p)) {
-        this._killPlayer('wisp');
+        if (this.shields > 0) {
+          this._consumeShield('wisp');
+        } else {
+          this._killPlayer('wisp');
+        }
         return;
       }
     }
+  }
+
+  _consumeShield(cause) {
+    const p = this.player;
+    this.shields = Math.max(0, this.shields - 1);
+    p.invulnTimer = Math.max(p.invulnTimer, 1.2);
+    this.hitstopTimer = 0.06;
+    this.flashAlpha = 0.25;
+    this._addShake(5.5);
+    this._emit('shield_break', { cause, shields: this.shields });
+    this._spawnPopup(p.x + p.w / 2, p.y - 10, 'SAVED!', '#82ffd9');
+    this._spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 20, {
+      color: '#82ffd9',
+      speedMin: 60,
+      speedMax: 185,
+      sizeMin: 2.2,
+      sizeMax: 4.8,
+      lifeMin: 0.28,
+      lifeMax: 0.58,
+      gravity: 40,
+    });
   }
 
   _killPlayer(cause) {
@@ -1713,9 +1802,11 @@ export class GameEngine {
       bestTime: active.bestTimes[key] ?? null,
       bestLanterns: active.bestLanterns[key] ?? 0,
       unlockedLevel: this.saveData.unlockedLevel,
+      shields: this.shields,
       camera: { ...this.camera },
       player: {
         ...this.player,
+        shields: this.shields,
         trail: this.player.trail.map((t) => ({ ...t })),
         scarf: this.player.scarf.map((n) => ({ ...n })),
       },

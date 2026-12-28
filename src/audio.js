@@ -32,6 +32,7 @@ export class AudioEngine {
    */
   constructor({ muted = false, volume = AUDIO_DEFAULT_VOLUME } = {}) {
     this._muted = Boolean(muted);
+    this._adMuted = false;
     this._volume = Number.isFinite(volume)
       ? audioClamp(volume, 0, 1)
       : AUDIO_DEFAULT_VOLUME;
@@ -63,7 +64,7 @@ export class AudioEngine {
       if (!this._ctx) {
         const ctx = new AudioCtx();
         const master = ctx.createGain();
-        master.gain.value = this._muted ? 0 : this._volume;
+        master.gain.value = (this._muted || this._adMuted) ? 0 : this._volume;
 
         let outputNode = master;
         if (typeof ctx.createDynamicsCompressor === 'function') {
@@ -124,6 +125,23 @@ export class AudioEngine {
   }
 
   /**
+   * Separate mute channel used during ad breaks so the player's own
+   * mute toggle and volume preference are preserved when the ad ends.
+   * @param {boolean} adMuted
+   */
+  setAdMuted(adMuted) {
+    this._adMuted = Boolean(adMuted);
+    this._applyMasterGain();
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  isAdMuted() {
+    return this._adMuted;
+  }
+
+  /**
    * Set master SFX volume in [0, 1].
    * @param {number} volume
    */
@@ -146,7 +164,7 @@ export class AudioEngine {
    * @param {Record<string, any>} [payload]
    */
   play(eventName, payload = {}) {
-    if (this._muted || this._disposed || !this._ctx || !this._masterGain) return;
+    if (this._muted || this._adMuted || this._disposed || !this._ctx || !this._masterGain) return;
     if (this._ctx.state !== 'running') return;
     if (this._activeVoices >= AUDIO_MAX_VOICES) return;
 
@@ -189,6 +207,12 @@ export class AudioEngine {
           break;
         case 'death':
           this._playDeath(now);
+          break;
+        case 'shield_break':
+          this._playShieldBreak(now);
+          break;
+        case 'reward':
+          this._playReward(now);
           break;
         case 'level_clear':
           this._playLevelClear(now);
@@ -256,7 +280,7 @@ export class AudioEngine {
     if (!this._ctx || !this._masterGain) return;
     try {
       const now = this._ctx.currentTime;
-      const target = this._muted ? 0 : this._volume;
+      const target = (this._muted || this._adMuted) ? 0 : this._volume;
       if (typeof this._masterGain.gain.setTargetAtTime === 'function') {
         this._masterGain.gain.setTargetAtTime(target, now, 0.018);
       } else {
@@ -1071,5 +1095,79 @@ export class AudioEngine {
       attack: 0.002,
       volume: 0.022,
     });
+  }
+
+  _playShieldBreak(now) {
+    // Crystalline glassy ward shatter + reassuring warm low chime
+    this._noiseBurst({
+      startTime: now,
+      duration: 0.19,
+      filterType: 'highpass',
+      freq: 2600,
+      endFreq: 1200,
+      q: 1.4,
+      volume: 0.14,
+      attack: 0.004,
+      wet: 0.35,
+    });
+    const shards = [1567.98, 1318.51, 1046.5, 880.0];
+    for (let i = 0; i < shards.length; i++) {
+      this._tone({
+        type: 'sine',
+        freq: shards[i] * audioJitter(0.025),
+        endFreq: shards[i] * 0.88,
+        startTime: now + i * 0.022,
+        duration: 0.22 - i * 0.02,
+        attack: 0.003,
+        volume: 0.075 - i * 0.008,
+        wet: 0.48,
+      });
+    }
+    // Warm reassuring foundation bell
+    this._tone({
+      type: 'sine',
+      freq: 293.66, // D4
+      startTime: now + 0.02,
+      duration: 0.56,
+      attack: 0.01,
+      volume: 0.16,
+      wet: 0.55,
+    });
+    this._tone({
+      type: 'triangle',
+      freq: 440.0, // A4
+      startTime: now + 0.055,
+      duration: 0.48,
+      attack: 0.012,
+      volume: 0.095,
+      wet: 0.5,
+    });
+  }
+
+  _playReward(now) {
+    // Uplifting golden ascending triad celesta/harp shimmer through echo bus
+    const notes = [587.33, 739.99, 880.0, 1174.66]; // D5, F#5, A5, D6
+    for (let i = 0; i < notes.length; i++) {
+      const t = now + i * 0.052;
+      this._tone({
+        type: 'sine',
+        freq: notes[i],
+        startTime: t,
+        duration: 0.72 - i * 0.05,
+        attack: 0.006,
+        volume: 0.145,
+        wet: 0.62,
+      });
+      this._tone({
+        type: 'triangle',
+        freq: notes[i] * 2,
+        startTime: t,
+        duration: 0.34,
+        attack: 0.005,
+        volume: 0.036,
+        detune: 4,
+        wet: 0.52,
+      });
+    }
   }
 }

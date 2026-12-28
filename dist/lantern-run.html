@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#161426">
   <title>Lantern Run</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161426'/%3E%3Cpath d='M12 5h8M13.5 5v3h5V5M10.5 11.5C10.5 9.6 12 8 13.8 8h4.4c1.8 0 3.3 1.6 3.3 3.5l1 5.5-1 5.5c0 1.9-1.5 3.5-3.3 3.5h-4.4c-1.8 0-3.3-1.6-3.3-3.5l-1-5.5 1-5.5z' fill='%23f4b860' stroke='%23ffd992' stroke-width='1.6' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='17' r='3.2' fill='%23fff6d6'/%3E%3Cpath d='M16 26v3' stroke='%23f4b860' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
   <style>
 :root {
   --font-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
@@ -39,6 +40,12 @@
   --diff-hard: #f48c84;
   --diff-hard-bg: rgba(244, 140, 132, 0.18);
   --diff-hard-border: rgba(244, 140, 132, 0.5);
+
+  /* Rewarded ad accent: twilight plum & warm amber-gold (never green) */
+  --reward-bg: rgba(46, 30, 64, 0.84);
+  --reward-bg-hover: rgba(62, 40, 84, 0.92);
+  --reward-border: rgba(244, 184, 96, 0.52);
+  --reward-text: #ffe1a8;
 }
 
 *,
@@ -60,6 +67,7 @@ body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   overscroll-behavior: none;
 }
 
@@ -74,6 +82,9 @@ body {
   height: 100dvh;
   overflow: hidden;
   background: var(--bg-deep);
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
 }
 
 #game-canvas {
@@ -195,6 +206,17 @@ body {
 
 .hud-value {
   white-space: nowrap;
+}
+
+.hud-shield-pill {
+  border-color: rgba(125, 230, 255, 0.56);
+  background: rgba(24, 34, 58, 0.8);
+  color: #dff8ff;
+  box-shadow: 0 0 14px rgba(125, 230, 255, 0.24), 0 6px 20px rgba(8, 6, 18, 0.34);
+}
+
+.hud-shield-pill .hud-icon {
+  color: #8eeeff;
 }
 
 .hud-dash-pill {
@@ -351,7 +373,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 9px;
   margin-top: 2px;
   flex-wrap: wrap;
 }
@@ -433,17 +455,20 @@ body {
 
 .diff-tagline {
   margin: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(16, 13, 30, 0.56);
   font-size: 0.75rem;
-  color: rgba(255, 244, 224, 0.8);
-  text-shadow: 0 1px 8px rgba(10, 8, 22, 0.78);
+  color: rgba(255, 244, 224, 0.9);
+  text-shadow: 0 1px 6px rgba(10, 8, 22, 0.85);
 }
 
 .difficulty-control {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 13px;
+  gap: 6px;
+  padding: 9px 12px;
   border-radius: 13px;
   background: rgba(255, 240, 214, 0.055);
   border: 1px solid rgba(255, 224, 178, 0.14);
@@ -452,7 +477,7 @@ body {
 .diff-note {
   margin: 0;
   min-height: 0;
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   color: var(--text-soft);
   text-align: center;
 }
@@ -470,9 +495,9 @@ body {
   appearance: none;
   border: 1px solid var(--glass-border);
   border-radius: 999px;
-  padding: 10px 22px;
+  padding: 10px 20px;
   font-family: var(--font-sans);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--text-main);
@@ -481,17 +506,23 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .btn svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
 }
 
-.btn:active {
+.btn:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
 }
 
 .btn-primary {
@@ -507,7 +538,7 @@ body {
 }
 
 .btn-lg {
-  padding: 12px 36px;
+  padding: 12px 34px;
   font-size: 1rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -524,15 +555,55 @@ body {
 }
 
 .btn-ghost {
-  background: rgba(20, 17, 36, 0.58);
+  background: rgba(20, 17, 36, 0.62);
   border-color: rgba(255, 224, 178, 0.16);
   color: var(--text-soft);
 }
 
 .btn-ghost:hover {
-  background: rgba(34, 29, 58, 0.82);
+  background: rgba(34, 29, 58, 0.84);
   border-color: rgba(255, 224, 178, 0.34);
   color: var(--text-main);
+}
+
+/* Optional Rewarded Video Buttons (warm twilight plum & amber — never green) */
+.btn-reward {
+  background: var(--reward-bg);
+  border-color: var(--reward-border);
+  color: var(--reward-text);
+  box-shadow: 0 6px 18px rgba(10, 6, 22, 0.36);
+}
+
+.btn-reward:hover:not(:disabled) {
+  background: var(--reward-bg-hover);
+  border-color: var(--amber-bright);
+  color: #fff3d6;
+}
+
+.btn-reward .icon-video {
+  color: var(--amber-bright);
+}
+
+.btn-reward-sm {
+  padding: 8px 10px;
+  font-size: 0.76rem;
+  gap: 5px;
+}
+
+.btn-reward-sm svg {
+  width: 14px;
+  height: 14px;
+}
+
+.reward-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  width: 100%;
+}
+
+.reward-row:has(> :only-child) {
+  grid-template-columns: 1fr;
 }
 
 /* ---------- 8-Level Select Grid ---------- */
@@ -697,10 +768,10 @@ kbd {
 
 /* ---------- Modal Panels ---------- */
 .panel {
-  width: min(360px, 100%);
+  width: min(370px, 100%);
   max-height: 100%;
   overflow: hidden;
-  padding: 20px 22px 18px;
+  padding: 18px 20px 16px;
   border-radius: 22px;
   background: var(--glass-bg-strong);
   border: 1px solid var(--glass-border);
@@ -710,7 +781,7 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 11px;
+  gap: 9px;
   text-align: center;
   animation: panelPop 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -737,15 +808,15 @@ kbd {
 .panel-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(1.65rem, 3.8vw, 2.1rem);
+  font-size: clamp(1.55rem, 3.6vw, 2.05rem);
   font-weight: 700;
   line-height: 1.1;
   color: #fff4e0;
 }
 
 .panel-subtitle {
-  margin: -4px 0 0;
-  font-size: 0.88rem;
+  margin: -3px 0 0;
+  font-size: 0.86rem;
   color: var(--text-soft);
 }
 
@@ -753,7 +824,7 @@ kbd {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   margin-top: 2px;
 }
 
@@ -761,8 +832,8 @@ kbd {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 13px 12px;
+  gap: 6px;
+  padding: 8px 12px 10px;
   border-radius: 13px;
   background: rgba(255, 240, 214, 0.055);
   border: 1px solid rgba(255, 224, 178, 0.14);
@@ -772,7 +843,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -987,6 +1058,40 @@ kbd {
   font-weight: 600;
 }
 
+/* ---------- Toast Notification ---------- */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 45;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: rgba(18, 15, 34, 0.92);
+  border: 1px solid rgba(244, 184, 96, 0.48);
+  box-shadow: 0 10px 28px rgba(6, 4, 16, 0.55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fff3da;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: toastIn 200ms ease-out;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 /* ---------- Touch Controls ---------- */
 .touch-controls {
   display: none;
@@ -999,10 +1104,6 @@ kbd {
   justify-content: space-between;
   align-items: flex-end;
   pointer-events: none;
-}
-
-#game-root[data-state="PLAYING"] .touch-controls {
-  display: none;
 }
 
 .touch-cluster {
@@ -1080,6 +1181,10 @@ kbd {
   }
 }
 
+#game-root[data-touch="true"][data-state="PLAYING"] .touch-controls {
+  display: flex;
+}
+
 /* ---------- Responsive Polish ---------- */
 @media (max-width: 768px) {
   .hud {
@@ -1120,11 +1225,13 @@ kbd {
     height: 15px;
   }
 
-  .hud-dash-label {
+  .hud-dash-label,
+  .hud-shield-label {
     display: none;
   }
 
-  .hud-dash-pill {
+  .hud-dash-pill,
+  .hud-shield-pill {
     width: 30px;
     padding: 0;
     justify-content: center;
@@ -1154,7 +1261,17 @@ kbd {
   }
 
   .btn-lg {
-    padding: 10px 30px;
+    padding: 10px 28px;
+  }
+
+  .title-actions .btn {
+    padding: 9px 14px;
+    font-size: 0.82rem;
+  }
+
+  .title-actions .btn-lg {
+    padding: 10px 26px;
+    font-size: 0.94rem;
   }
 
   .level-card {
@@ -1193,8 +1310,8 @@ kbd {
   }
 
   .panel {
-    padding: 16px 15px 14px;
-    gap: 9px;
+    padding: 15px 14px 13px;
+    gap: 8px;
   }
 }
 
@@ -1224,13 +1341,14 @@ kbd {
   }
 
   .btn-lg {
-    padding: 8px 28px;
+    padding: 8px 26px;
     font-size: 0.9rem;
   }
 
-  .btn-ghost {
-    padding: 8px 16px;
-    font-size: 0.84rem;
+  .btn-ghost,
+  .btn-reward {
+    padding: 7px 14px;
+    font-size: 0.8rem;
   }
 
   .difficulty-picker {
@@ -1243,7 +1361,7 @@ kbd {
   }
 
   .diff-tagline {
-    font-size: 0.7rem;
+    font-size: 0.69rem;
   }
 
   .level-select {
@@ -1270,27 +1388,32 @@ kbd {
   }
 
   .panel {
-    padding: 13px 16px;
-    gap: 7px;
+    padding: 12px 15px;
+    gap: 6px;
   }
 
   .panel-title {
-    font-size: 1.5rem;
+    font-size: 1.4rem;
   }
 
   .volume-control,
   .difficulty-control {
-    padding: 7px 10px;
-    gap: 5px;
+    padding: 6px 9px;
+    gap: 4px;
   }
 
   .panel-actions {
-    gap: 6px;
+    gap: 5px;
   }
 
   .panel-actions .btn {
-    padding: 8px 16px;
-    font-size: 0.84rem;
+    padding: 7px 12px;
+    font-size: 0.8rem;
+  }
+
+  .btn-reward-sm {
+    padding: 6px 8px;
+    font-size: 0.72rem;
   }
 
   .victory-row {
@@ -1306,7 +1429,8 @@ kbd {
   .diff-btn,
   .btn,
   .hud-btn,
-  .touch-btn {
+  .touch-btn,
+  .toast {
     animation: none;
     transition: none;
   }
@@ -1315,7 +1439,7 @@ kbd {
 </style>
 </head>
 <body>
-  <div id="game-root" data-state="TITLE" data-difficulty="normal">
+  <div id="game-root" data-state="TITLE" data-difficulty="normal" data-touch="false">
     <canvas id="game-canvas" aria-label="Lantern Run game canvas"></canvas>
 
     <!-- Active gameplay HUD -->
@@ -1357,6 +1481,14 @@ kbd {
       </div>
 
       <div class="hud-group hud-right">
+        <div id="hud-shield" class="hud-pill hud-shield-pill" aria-label="Lantern shield active" hidden>
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3l7 3v5c0 4.6-3 8.5-7 10-4-1.5-7-5.4-7-10V6l7-3z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M12 8v8M9 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <span class="hud-shield-label">Shield</span>
+        </div>
+
         <div id="hud-dash" class="hud-pill hud-dash-pill" data-ready="true" aria-label="Dash ready">
           <span class="dash-dot" aria-hidden="true"></span>
           <span class="hud-dash-label">Dash</span>
@@ -1389,7 +1521,7 @@ kbd {
       </div>
     </header>
 
-    <!-- Touch controls (shown on coarse pointer / narrow screens during PLAYING) -->
+    <!-- Touch controls (shown on coarse pointer / touch / narrow screens during PLAYING) -->
     <div id="touch-controls" class="touch-controls" aria-label="Touch controls">
       <div class="touch-cluster touch-dpad">
         <button class="touch-btn" type="button" data-touch-action="left" aria-label="Move left">
@@ -1431,6 +1563,13 @@ kbd {
                 <path d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
               </svg>
               <span id="title-mute-label">Sound On</span>
+            </button>
+            <button id="btn-unlock-next" class="btn btn-reward" type="button" aria-label="Watch video to unlock next level">
+              <svg class="icon-video" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M10 9l5.5 3L10 15V9z" fill="currentColor"/>
+              </svg>
+              <span>Unlock Next</span>
             </button>
           </div>
         </div>
@@ -1474,6 +1613,22 @@ kbd {
         <div class="panel-actions">
           <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
           <button id="btn-pause-restart" class="btn btn-secondary" type="button">Restart Level</button>
+          <div class="reward-row">
+            <button id="btn-reward-shield" class="btn btn-reward btn-reward-sm" type="button" aria-label="Watch video for a Lantern Shield">
+              <svg class="icon-video" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M10 9l5.5 3L10 15V9z" fill="currentColor"/>
+              </svg>
+              <span id="reward-shield-label">Lantern Shield</span>
+            </button>
+            <button id="btn-reward-skip" class="btn btn-reward btn-reward-sm" type="button" aria-label="Watch video to skip level">
+              <svg class="icon-video" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M10 9l5.5 3L10 15V9z" fill="currentColor"/>
+              </svg>
+              <span>Skip Level</span>
+            </button>
+          </div>
           <button id="btn-pause-mute" class="btn btn-ghost" type="button" aria-pressed="false">Sound: On</button>
           <button id="btn-pause-title" class="btn btn-ghost" type="button">Back to Title</button>
         </div>
@@ -1542,6 +1697,9 @@ kbd {
         </div>
       </div>
     </section>
+
+    <!-- Transient feedback toast -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
   <script>
@@ -2666,6 +2824,7 @@ class GameEngine {
     this.dashDir = 1;
     this.wasGrounded = false;
     this.lastClearWasNewBest = false;
+    this.shields = 0;
 
     this._loadLevel(0, { keepCheckpoint: false, resetDeaths: true, resetTime: true });
     this._snapCamera();
@@ -2761,6 +2920,62 @@ class GameEngine {
     return true;
   }
 
+  grantShield(count = 1) {
+    if (this.state !== GAME_STATES.PLAYING && this.state !== GAME_STATES.PAUSED) {
+      return false;
+    }
+    if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) {
+      return false;
+    }
+    const prev = this.shields;
+    this.shields = Math.min(1, prev + Math.floor(count));
+    if (this.shields === prev) {
+      return false;
+    }
+    this._emit('reward', { type: 'shield', shields: this.shields });
+    if (this.player) {
+      const cx = this.player.x + this.player.w / 2;
+      const cy = this.player.y + this.player.h / 2;
+      this._spawnPopup(cx, this.player.y - 10, 'SHIELD!', '#ffe599');
+      this._spawnParticles(cx, cy, 18, {
+        color: '#82ffd9',
+        speedMin: 45,
+        speedMax: 155,
+        sizeMin: 2,
+        sizeMax: 4.5,
+        lifeMin: 0.28,
+        lifeMax: 0.62,
+        gravity: -20,
+      });
+    }
+    return true;
+  }
+
+  unlockNextLevel() {
+    const maxIdx = this.levels.length - 1;
+    if (this.saveData.unlockedLevel < maxIdx) {
+      this.saveData.unlockedLevel += 1;
+      this._persistSave();
+      this._emit('reward', { type: 'unlock', unlockedLevel: this.saveData.unlockedLevel });
+      return { unlocked: true, unlockedLevel: this.saveData.unlockedLevel };
+    }
+    return { unlocked: false, unlockedLevel: this.saveData.unlockedLevel };
+  }
+
+  skipLevel() {
+    if (this.state === GAME_STATES.TITLE || this.levelIndex >= this.levels.length - 1) {
+      return false;
+    }
+    const toLevel = this.levelIndex + 1;
+    if (this.saveData.unlockedLevel < toLevel) {
+      this.saveData.unlockedLevel = toLevel;
+      this._persistSave();
+    }
+    this._emit('reward', { type: 'skip', toLevel });
+    this.startLevel(toLevel);
+    return true;
+  }
+
   _loadSave() {
     if (!this.storage || typeof this.storage.getItem !== 'function') {
       return createDefaultSave();
@@ -2809,6 +3024,9 @@ class GameEngine {
     this.shakeMag = 0;
     this.transitionAlpha = 0.45;
     this.lastClearWasNewBest = false;
+    if (!keepCheckpoint) {
+      this.shields = 0;
+    }
     this.particles = [];
     this.popups = [];
 
@@ -3954,7 +4172,11 @@ class GameEngine {
     const spikes = this.level.spikes || [];
     for (const sp of spikes) {
       if (rectsOverlap(p, getSpikeHitbox(sp, forgiveness))) {
-        this._killPlayer('spike');
+        if (this.shields > 0) {
+          this._consumeShield('spike');
+        } else {
+          this._killPlayer('spike');
+        }
         return;
       }
     }
@@ -3962,10 +4184,35 @@ class GameEngine {
     const wispScale = clamp(WISP_HITBOX_SCALE / forgiveness, 0.5, 0.96);
     for (const w of this.wisps) {
       if (circleRectOverlap(w.x, w.y, w.r * wispScale, p)) {
-        this._killPlayer('wisp');
+        if (this.shields > 0) {
+          this._consumeShield('wisp');
+        } else {
+          this._killPlayer('wisp');
+        }
         return;
       }
     }
+  }
+
+  _consumeShield(cause) {
+    const p = this.player;
+    this.shields = Math.max(0, this.shields - 1);
+    p.invulnTimer = Math.max(p.invulnTimer, 1.2);
+    this.hitstopTimer = 0.06;
+    this.flashAlpha = 0.25;
+    this._addShake(5.5);
+    this._emit('shield_break', { cause, shields: this.shields });
+    this._spawnPopup(p.x + p.w / 2, p.y - 10, 'SAVED!', '#82ffd9');
+    this._spawnParticles(p.x + p.w / 2, p.y + p.h / 2, 20, {
+      color: '#82ffd9',
+      speedMin: 60,
+      speedMax: 185,
+      sizeMin: 2.2,
+      sizeMax: 4.8,
+      lifeMin: 0.28,
+      lifeMax: 0.58,
+      gravity: 40,
+    });
   }
 
   _killPlayer(cause) {
@@ -4171,9 +4418,11 @@ class GameEngine {
       bestTime: active.bestTimes[key] ?? null,
       bestLanterns: active.bestLanterns[key] ?? 0,
       unlockedLevel: this.saveData.unlockedLevel,
+      shields: this.shields,
       camera: { ...this.camera },
       player: {
         ...this.player,
+        shields: this.shields,
         trail: this.player.trail.map((t) => ({ ...t })),
         scarf: this.player.scarf.map((n) => ({ ...n })),
       },
@@ -4235,6 +4484,7 @@ class AudioEngine {
    */
   constructor({ muted = false, volume = AUDIO_DEFAULT_VOLUME } = {}) {
     this._muted = Boolean(muted);
+    this._adMuted = false;
     this._volume = Number.isFinite(volume)
       ? audioClamp(volume, 0, 1)
       : AUDIO_DEFAULT_VOLUME;
@@ -4266,7 +4516,7 @@ class AudioEngine {
       if (!this._ctx) {
         const ctx = new AudioCtx();
         const master = ctx.createGain();
-        master.gain.value = this._muted ? 0 : this._volume;
+        master.gain.value = (this._muted || this._adMuted) ? 0 : this._volume;
 
         let outputNode = master;
         if (typeof ctx.createDynamicsCompressor === 'function') {
@@ -4327,6 +4577,23 @@ class AudioEngine {
   }
 
   /**
+   * Separate mute channel used during ad breaks so the player's own
+   * mute toggle and volume preference are preserved when the ad ends.
+   * @param {boolean} adMuted
+   */
+  setAdMuted(adMuted) {
+    this._adMuted = Boolean(adMuted);
+    this._applyMasterGain();
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  isAdMuted() {
+    return this._adMuted;
+  }
+
+  /**
    * Set master SFX volume in [0, 1].
    * @param {number} volume
    */
@@ -4349,7 +4616,7 @@ class AudioEngine {
    * @param {Record<string, any>} [payload]
    */
   play(eventName, payload = {}) {
-    if (this._muted || this._disposed || !this._ctx || !this._masterGain) return;
+    if (this._muted || this._adMuted || this._disposed || !this._ctx || !this._masterGain) return;
     if (this._ctx.state !== 'running') return;
     if (this._activeVoices >= AUDIO_MAX_VOICES) return;
 
@@ -4392,6 +4659,12 @@ class AudioEngine {
           break;
         case 'death':
           this._playDeath(now);
+          break;
+        case 'shield_break':
+          this._playShieldBreak(now);
+          break;
+        case 'reward':
+          this._playReward(now);
           break;
         case 'level_clear':
           this._playLevelClear(now);
@@ -4459,7 +4732,7 @@ class AudioEngine {
     if (!this._ctx || !this._masterGain) return;
     try {
       const now = this._ctx.currentTime;
-      const target = this._muted ? 0 : this._volume;
+      const target = (this._muted || this._adMuted) ? 0 : this._volume;
       if (typeof this._masterGain.gain.setTargetAtTime === 'function') {
         this._masterGain.gain.setTargetAtTime(target, now, 0.018);
       } else {
@@ -5275,6 +5548,80 @@ class AudioEngine {
       volume: 0.022,
     });
   }
+
+  _playShieldBreak(now) {
+    // Crystalline glassy ward shatter + reassuring warm low chime
+    this._noiseBurst({
+      startTime: now,
+      duration: 0.19,
+      filterType: 'highpass',
+      freq: 2600,
+      endFreq: 1200,
+      q: 1.4,
+      volume: 0.14,
+      attack: 0.004,
+      wet: 0.35,
+    });
+    const shards = [1567.98, 1318.51, 1046.5, 880.0];
+    for (let i = 0; i < shards.length; i++) {
+      this._tone({
+        type: 'sine',
+        freq: shards[i] * audioJitter(0.025),
+        endFreq: shards[i] * 0.88,
+        startTime: now + i * 0.022,
+        duration: 0.22 - i * 0.02,
+        attack: 0.003,
+        volume: 0.075 - i * 0.008,
+        wet: 0.48,
+      });
+    }
+    // Warm reassuring foundation bell
+    this._tone({
+      type: 'sine',
+      freq: 293.66, // D4
+      startTime: now + 0.02,
+      duration: 0.56,
+      attack: 0.01,
+      volume: 0.16,
+      wet: 0.55,
+    });
+    this._tone({
+      type: 'triangle',
+      freq: 440.0, // A4
+      startTime: now + 0.055,
+      duration: 0.48,
+      attack: 0.012,
+      volume: 0.095,
+      wet: 0.5,
+    });
+  }
+
+  _playReward(now) {
+    // Uplifting golden ascending triad celesta/harp shimmer through echo bus
+    const notes = [587.33, 739.99, 880.0, 1174.66]; // D5, F#5, A5, D6
+    for (let i = 0; i < notes.length; i++) {
+      const t = now + i * 0.052;
+      this._tone({
+        type: 'sine',
+        freq: notes[i],
+        startTime: t,
+        duration: 0.72 - i * 0.05,
+        attack: 0.006,
+        volume: 0.145,
+        wet: 0.62,
+      });
+      this._tone({
+        type: 'triangle',
+        freq: notes[i] * 2,
+        startTime: t,
+        duration: 0.34,
+        attack: 0.005,
+        volume: 0.036,
+        detune: 4,
+        wet: 0.52,
+      });
+    }
+  }
 }
 
 __exports.AudioEngine = AudioEngine;
@@ -5534,9 +5881,19 @@ class GameRenderer {
       this._drawWisp(ctx, wisps[i], theme, t, i);
     }
 
-    // 15. Player traveler (trail -> scarf -> body)
+    // 15. Player traveler (trail -> scarf -> body -> optional shield aura)
     if (snapshot.player) {
-      this._drawPlayer(ctx, snapshot.player, theme, t, solids, oneWays, movingPlatforms, crumbling);
+      this._drawPlayer(
+        ctx,
+        snapshot.player,
+        theme,
+        t,
+        solids,
+        oneWays,
+        movingPlatforms,
+        crumbling,
+        snapshot.shields
+      );
     }
 
     // 16. Particles
@@ -6745,7 +7102,7 @@ class GameRenderer {
     ctx.restore();
   }
 
-  _drawPlayer(ctx, p, theme, t, solids, oneWays, movingPlatforms, crumbling) {
+  _drawPlayer(ctx, p, theme, t, solids, oneWays, movingPlatforms, crumbling, snapshotShields = 0) {
     // 1. Dash afterimage trail (always draw if present so fade persists briefly)
     const trail = Array.isArray(p.trail) ? p.trail : [];
     for (let i = 0; i < trail.length; i++) {
@@ -6950,6 +7307,61 @@ class GameRenderer {
     ctx.fill();
 
     ctx.restore();
+
+    // 6. Optional Lantern Shield ward aura (rendered un-squashed so it stays serene & crisp)
+    const activeShields = Number.isFinite(p.shields)
+      ? p.shields
+      : Number.isFinite(snapshotShields)
+      ? snapshotShields
+      : 0;
+    if (activeShields > 0) {
+      const scx = footCX;
+      const scy = p.y + h * 0.48;
+      const pulse = 1 + Math.sin(t * 4.2) * 0.055;
+      const baseR = Math.max(w, h) * 0.72 * pulse;
+
+      ctx.save();
+      // Soft radial translucent ward dome
+      const dome = ctx.createRadialGradient(scx, scy, baseR * 0.35, scx, scy, baseR * 1.15);
+      dome.addColorStop(0, 'rgba(130, 238, 255, 0)');
+      dome.addColorStop(0.7, 'rgba(130, 238, 255, 0.14)');
+      dome.addColorStop(0.92, 'rgba(255, 224, 138, 0.28)');
+      dome.addColorStop(1, 'rgba(255, 224, 138, 0)');
+      ctx.fillStyle = dome;
+      ctx.beginPath();
+      ctx.arc(scx, scy, baseR * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp outer golden-cyan aura ring
+      ctx.strokeStyle = 'rgba(148, 240, 255, 0.78)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(scx, scy, baseR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Delicate rotating warm gold arc accent
+      ctx.strokeStyle = 'rgba(255, 226, 130, 0.85)';
+      ctx.lineWidth = 2.0;
+      const arcStart = t * 1.6;
+      ctx.beginPath();
+      ctx.arc(scx, scy, baseR + 2.2, arcStart, arcStart + Math.PI * 0.45);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(scx, scy, baseR + 2.2, arcStart + Math.PI, arcStart + Math.PI * 1.45);
+      ctx.stroke();
+
+      // Two tiny orbiting glint sparks
+      for (let i = 0; i < 2; i++) {
+        const ang = t * 2.1 + i * Math.PI;
+        const gx = scx + Math.cos(ang) * (baseR + 2.2);
+        const gy = scy + Math.sin(ang) * (baseR + 2.2);
+        ctx.fillStyle = i === 0 ? '#fff7d6' : '#baf6ff';
+        ctx.beginPath();
+        ctx.arc(gx, gy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   _drawParticles(ctx, particles) {
@@ -7033,12 +7445,217 @@ __exports.GameRenderer = GameRenderer;
 
   };
 
+  __modules["./src/poki.js"] = function(__exports, __require) {
+/**
+ * Lightweight, adblock-safe Poki SDK v2 wrapper.
+ * Works identically in browsers (with or without PokiSDK loaded) and Node.js.
+ */
+class PokiAdapter {
+  constructor(options = {}) {
+    const {
+      sdk = undefined,
+      onAdMuteChange = null,
+      onAdStateChange = null,
+    } = options;
+
+    this._sdk = sdk !== undefined ? sdk : (globalThis?.PokiSDK ?? null);
+    this._onAdMuteChange = typeof onAdMuteChange === 'function' ? onAdMuteChange : null;
+    this._onAdStateChange = typeof onAdStateChange === 'function' ? onAdStateChange : null;
+
+    this._initialized = false;
+    this._initPromise = null;
+    this._loadingFinished = false;
+    this._gameplayActive = false;
+    this._inAdBreak = false;
+    this._hasStartedOnce = false;
+    this._skipNextCommercial = false;
+  }
+
+  isAvailable() {
+    return Boolean(this._sdk && typeof this._sdk.init === 'function');
+  }
+
+  isInAdBreak() {
+    return this._inAdBreak;
+  }
+
+  isGameplayActive() {
+    return this._gameplayActive;
+  }
+
+  init() {
+    if (this._initialized) return Promise.resolve(true);
+    if (this._initPromise) return this._initPromise;
+    if (!this.isAvailable()) return Promise.resolve(false);
+
+    this._initPromise = (async () => {
+      try {
+        await this._sdk.init();
+        this._initialized = true;
+        return true;
+      } catch {
+        // Adblock or SDK init failure — continue smoothly without ads.
+        return false;
+      } finally {
+        this._initPromise = null;
+      }
+    })();
+
+    return this._initPromise;
+  }
+
+  gameLoadingFinished() {
+    if (this._loadingFinished) return false;
+    this._loadingFinished = true;
+    try {
+      if (this._sdk && typeof this._sdk.gameLoadingFinished === 'function') {
+        this._sdk.gameLoadingFinished();
+        return true;
+      }
+    } catch {
+      // Safe no-op
+    }
+    return false;
+  }
+
+  gameplayStart() {
+    if (this._inAdBreak || this._gameplayActive) return false;
+    this._gameplayActive = true;
+    this._hasStartedOnce = true;
+    try {
+      if (this._sdk && typeof this._sdk.gameplayStart === 'function') {
+        this._sdk.gameplayStart();
+      }
+    } catch {
+      // Safe no-op
+    }
+    return true;
+  }
+
+  gameplayStop() {
+    if (!this._gameplayActive) return false;
+    this._gameplayActive = false;
+    try {
+      if (this._sdk && typeof this._sdk.gameplayStop === 'function') {
+        this._sdk.gameplayStop();
+      }
+    } catch {
+      // Safe no-op
+    }
+    return true;
+  }
+
+  async commercialBreak({ onStart = null, onEnd = null, force = false } = {}) {
+    if (this._inAdBreak) return false;
+    if (!force && !this._hasStartedOnce) return false;
+    if (!force && this._skipNextCommercial) {
+      this._skipNextCommercial = false;
+      return false;
+    }
+
+    const wasActive = this._gameplayActive;
+    if (wasActive) {
+      this.gameplayStop();
+    }
+
+    if (!this._sdk || typeof this._sdk.commercialBreak !== 'function') {
+      return false;
+    }
+
+    this._inAdBreak = true;
+    this._notifyMute(true);
+    this._notifyState(true);
+    if (typeof onStart === 'function') onStart();
+
+    try {
+      await this._sdk.commercialBreak();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this._inAdBreak = false;
+      this._notifyMute(false);
+      this._notifyState(false);
+      if (typeof onEnd === 'function') onEnd();
+    }
+  }
+
+  async rewardedBreak({ onStart = null, onEnd = null } = {}) {
+    if (this._inAdBreak) return false;
+
+    const wasActive = this._gameplayActive;
+    if (wasActive) {
+      this.gameplayStop();
+    }
+
+    if (!this._sdk || typeof this._sdk.rewardedBreak !== 'function') {
+      return false;
+    }
+
+    this._inAdBreak = true;
+    this._notifyMute(true);
+    this._notifyState(true);
+    if (typeof onStart === 'function') onStart();
+
+    try {
+      const granted = await this._sdk.rewardedBreak();
+      if (granted === true) {
+        this._skipNextCommercial = true;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      this._inAdBreak = false;
+      this._notifyMute(false);
+      this._notifyState(false);
+      if (typeof onEnd === 'function') onEnd();
+    }
+  }
+
+  openExternalLink(url) {
+    if (!url || !this._sdk || typeof this._sdk.openExternalLink !== 'function') {
+      return false;
+    }
+    try {
+      this._sdk.openExternalLink(url);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _notifyMute(muted) {
+    if (!this._onAdMuteChange) return;
+    try {
+      this._onAdMuteChange(Boolean(muted));
+    } catch {
+      // Never break ad cleanup
+    }
+  }
+
+  _notifyState(inAd) {
+    if (!this._onAdStateChange) return;
+    try {
+      this._onAdStateChange(Boolean(inAd));
+    } catch {
+      // Never break ad cleanup
+    }
+  }
+}
+
+__exports.PokiAdapter = PokiAdapter;
+
+  };
+
   __modules["./src/main.js"] = function(__exports, __require) {
 const { GAME_STATES, WORLD, FIXED_DT, MAX_DT, DIFFICULTIES, DIFFICULTY_ORDER, DEFAULT_DIFFICULTY } = __require("./src/constants.js");
 const { LEVELS } = __require("./src/levels.js");
 const { GameEngine } = __require("./src/engine.js");
 const { GameRenderer } = __require("./src/renderer.js");
 const { AudioEngine } = __require("./src/audio.js");
+const { PokiAdapter } = __require("./src/poki.js");
 
 const AUDIO_STORAGE_KEY = 'lantern_run_audio_v1';
 const DEFAULT_VOLUME = 0.75;
@@ -7135,10 +7752,30 @@ function getDifficultyRecords(saveData, diffId) {
   };
 }
 
+function isDebugMode() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('debug') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function detectTouchCapable() {
+  try {
+    return (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) || 'ontouchstart' in window;
+  } catch {
+    return false;
+  }
+}
+
 function init() {
   const root = document.getElementById('game-root');
   const canvas = document.getElementById('game-canvas');
   if (!root || !canvas) return;
+
+  // Tablet / touch detection for guaranteed on-screen controls
+  root.dataset.touch = detectTouchCapable() ? 'true' : 'false';
 
   // HUD elements
   const hud = document.getElementById('hud');
@@ -7148,6 +7785,7 @@ function init() {
   const hudLanterns = document.getElementById('hud-lanterns');
   const hudTimer = document.getElementById('hud-timer');
   const hudDeaths = document.getElementById('hud-deaths');
+  const hudShield = document.getElementById('hud-shield');
   const hudDash = document.getElementById('hud-dash');
   const btnHudMute = document.getElementById('btn-hud-mute');
   const btnHudRestart = document.getElementById('btn-hud-restart');
@@ -7158,11 +7796,13 @@ function init() {
   const overlayPaused = document.getElementById('overlay-paused');
   const overlayClear = document.getElementById('overlay-clear');
   const overlayVictory = document.getElementById('overlay-victory');
+  const toastEl = document.getElementById('toast');
 
   // Title controls
   const btnPlay = document.getElementById('btn-play');
   const btnTitleMute = document.getElementById('btn-title-mute');
   const titleMuteLabel = document.getElementById('title-mute-label');
+  const btnUnlockNext = document.getElementById('btn-unlock-next');
   const titleDifficultyEl = document.getElementById('title-difficulty');
   const titleDifficultyTagline = document.getElementById('title-difficulty-tagline');
   const levelSelectEl = document.getElementById('level-select');
@@ -7175,6 +7815,9 @@ function init() {
   const pauseDifficultyNote = document.getElementById('pause-difficulty-note');
   const btnResume = document.getElementById('btn-resume');
   const btnPauseRestart = document.getElementById('btn-pause-restart');
+  const btnRewardShield = document.getElementById('btn-reward-shield');
+  const rewardShieldLabel = document.getElementById('reward-shield-label');
+  const btnRewardSkip = document.getElementById('btn-reward-skip');
   const btnPauseMute = document.getElementById('btn-pause-mute');
   const btnPauseTitle = document.getElementById('btn-pause-title');
 
@@ -7201,6 +7844,7 @@ function init() {
   const btnVictoryTitle = document.getElementById('btn-victory-title');
 
   // Touch clusters
+  const touchControlsEl = document.getElementById('touch-controls');
   const touchClusters = Array.from(document.querySelectorAll('.touch-cluster'));
   const touchButtonsByAction = new Map();
   for (const btn of document.querySelectorAll('[data-touch-action]')) {
@@ -7208,10 +7852,45 @@ function init() {
     if (action) touchButtonsByAction.set(action, btn);
   }
 
+  // Suppress context menus on canvas & touch pads
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  if (touchControlsEl) {
+    touchControlsEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
   const storage = getSafeStorage();
   const audioPrefs = loadAudioPrefs(storage);
   const audio = new AudioEngine({ muted: audioPrefs.muted, volume: audioPrefs.volume });
   const renderer = new GameRenderer(canvas);
+
+  let toastTimer = 0;
+  function showToast(msg, durationMs = 2400) {
+    if (!toastEl || !msg) return;
+    window.clearTimeout(toastTimer);
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    toastTimer = window.setTimeout(() => {
+      toastEl.hidden = true;
+    }, durationMs);
+  }
+
+  // Poki SDK v2 integration (non-blocking, adblock-safe)
+  let adActionBusy = false;
+  const poki = new PokiAdapter({
+    onAdMuteChange(adMuted) {
+      if (typeof audio.setAdMuted === 'function') {
+        audio.setAdMuted(adMuted);
+      }
+    },
+    onAdStateChange(inAd) {
+      root.dataset.ad = inAd ? 'true' : 'false';
+      if (inAd) {
+        clearInputs();
+      }
+    },
+  });
+  // Fire init non-blocking so game opens immediately even if SDK is blocked
+  poki.init();
 
   // Subtle touch-only haptics (safe no-op on desktop / unsupported browsers)
   let lastPointerWasTouch =
@@ -7233,6 +7912,7 @@ function init() {
   let lastLevelIndex = -1;
   let lastRunTimes = [];
   let lastRunLanterns = [];
+  let wasPlayerDead = false;
 
   const engine = new GameEngine({
     levels: LEVELS,
@@ -7246,8 +7926,12 @@ function init() {
         haptic(10);
       } else if (type === 'bounce') {
         haptic(14);
+      } else if (type === 'shield_break') {
+        haptic([12, 24, 14]);
+        showToast('Shield absorbed the hit!', 1800);
       } else if (type === 'death') {
         haptic(22);
+        poki.gameplayStop();
       } else if (type === 'level_clear' || type === 'victory') {
         haptic([16, 36, 22]);
         const snap = engine.getSnapshot();
@@ -7259,17 +7943,24 @@ function init() {
     },
   });
 
-  // Read-only debug handle for automated QA verification.
-  Object.defineProperty(window, '__LANTERN_RUN__', {
-    value: Object.freeze({
-      getState: () => engine.getState(),
-      getSnapshot: () => engine.getSnapshot(),
-      getSaveData: () => engine.getSaveData(),
-      getDifficulty: () => (typeof engine.getDifficulty === 'function' ? engine.getDifficulty() : DEFAULT_DIFFICULTY),
-    }),
-    configurable: false,
-    writable: false,
-  });
+  // Gate read-only debug handle behind ?debug=1 for clean Poki production builds.
+  if (isDebugMode()) {
+    Object.defineProperty(window, '__LANTERN_RUN__', {
+      value: Object.freeze({
+        getState: () => engine.getState(),
+        getSnapshot: () => engine.getSnapshot(),
+        getSaveData: () => engine.getSaveData(),
+        getDifficulty: () => (typeof engine.getDifficulty === 'function' ? engine.getDifficulty() : DEFAULT_DIFFICULTY),
+        getPokiState: () => ({
+          available: poki.isAvailable(),
+          inAdBreak: poki.isInAdBreak(),
+          gameplayActive: poki.isGameplayActive(),
+        }),
+      }),
+      configurable: false,
+      writable: false,
+    });
+  }
 
   function activeDifficulty() {
     if (typeof engine.getDifficulty === 'function') {
@@ -7370,6 +8061,7 @@ function init() {
       btn.setAttribute('title', meta.tagline);
       btn.addEventListener('click', (e) => {
         e.currentTarget.blur();
+        if (poki.isInAdBreak() || adActionBusy) return;
         unlockAudio();
         if (activeDifficulty() !== id) {
           audio.play('ui_click');
@@ -7425,9 +8117,33 @@ function init() {
   buildDifficultyGroup(titleDifficultyEl);
   buildDifficultyGroup(pauseDifficultyEl);
 
+  // ---------- Rewarded UI State ----------
+  function syncRewardButtons(snap) {
+    const save = engine.getSaveData();
+    const unlockedLevel = Number.isFinite(save?.unlockedLevel) ? save.unlockedLevel : 0;
+    const allUnlocked = unlockedLevel >= LEVELS.length - 1;
+    if (btnUnlockNext) {
+      btnUnlockNext.hidden = allUnlocked;
+    }
+
+    const shields = Number.isFinite(snap?.shields) ? snap.shields : (snap?.player?.shields ?? 0);
+    if (btnRewardShield) {
+      const hasShield = shields >= 1;
+      btnRewardShield.disabled = hasShield;
+      if (rewardShieldLabel) {
+        rewardShieldLabel.textContent = hasShield ? 'Shield Active' : 'Lantern Shield';
+      }
+    }
+
+    if (btnRewardSkip) {
+      const isLast = (snap?.levelIndex ?? 0) >= LEVELS.length - 1;
+      btnRewardSkip.hidden = isLast;
+    }
+  }
+
   // ---------- Input Tracking (Last-Input-Wins Horizontal Priority) ----------
   const heldKeys = new Set();
-  const activeTouches = new Map(); // pointerId -> { action, allowedActions }
+  const activeTouches = new Map();
   const touchCounts = { left: 0, right: 0, down: 0, jump: 0, dash: 0 };
   let pendingJumpPressed = false;
   let pendingDashPressed = false;
@@ -7481,6 +8197,7 @@ function init() {
   }
 
   function pollGamepad(state) {
+    if (poki.isInAdBreak() || adActionBusy) return;
     let gp = null;
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
@@ -7577,6 +8294,11 @@ function init() {
   }
 
   function readInputFrame() {
+    if (poki.isInAdBreak() || adActionBusy) {
+      pendingJumpPressed = false;
+      pendingDashPressed = false;
+      return GameEngine.DEFAULT_INPUT;
+    }
     const left = anyHeld(KEY_LEFT) || touchCounts.left > 0 || padState.left;
     const right = anyHeld(KEY_RIGHT) || touchCounts.right > 0 || padState.right;
     let moveDir = 0;
@@ -7617,6 +8339,7 @@ function init() {
     timer: '',
     deaths: '',
     dashReady: null,
+    shields: null,
   };
 
   function renderLevelSelect(saveData) {
@@ -7775,6 +8498,7 @@ function init() {
     const timerStr = formatTime(snap.levelTime ?? 0);
     const deathsStr = String(snap.deaths ?? 0);
     const dashReady = Boolean(snap.player?.canDash);
+    const shields = Number.isFinite(snap.shields) ? snap.shields : (snap.player?.shields ?? 0);
 
     if (hudCache.levelNum !== numStr) {
       hudLevelNum.textContent = numStr;
@@ -7807,10 +8531,26 @@ function init() {
       hudDash.setAttribute('aria-label', dashReady ? 'Dash ready' : 'Dash spent');
       hudCache.dashReady = dashReady;
     }
+    if (hudShield && hudCache.shields !== shields) {
+      hudShield.hidden = shields <= 0;
+      hudCache.shields = shields;
+    }
   }
 
   function syncOverlayState(snap) {
     const st = snap.state;
+    const playerDead = Boolean(snap.player?.dead);
+
+    // Keep Poki gameplayStart/Stop synced with post-death respawn inside PLAYING
+    if (st === GAME_STATES.PLAYING) {
+      if (wasPlayerDead && !playerDead && !poki.isInAdBreak()) {
+        poki.gameplayStart();
+      }
+      wasPlayerDead = playerDead;
+    } else {
+      wasPlayerDead = false;
+    }
+
     if (st === currentUiState && snap.levelIndex === lastLevelIndex) return;
 
     const prevState = currentUiState;
@@ -7823,6 +8563,9 @@ function init() {
       if (st !== GAME_STATES.PLAYING) {
         pendingJumpPressed = false;
         pendingDashPressed = false;
+        poki.gameplayStop();
+      } else if (!playerDead && !poki.isInAdBreak()) {
+        poki.gameplayStart();
       }
       if (prevState === GAME_STATES.PLAYING && st !== GAME_STATES.PLAYING) {
         clearInputs();
@@ -7836,6 +8579,7 @@ function init() {
     overlayVictory.hidden = st !== GAME_STATES.VICTORY;
 
     syncDifficultyUI(snap);
+    syncRewardButtons(snap);
 
     if (st === GAME_STATES.PAUSED) {
       pauseLevelLabel.textContent = `${(snap.levelIndex ?? 0) + 1} · ${snap.levelName || ''}`;
@@ -7851,7 +8595,7 @@ function init() {
     }
   }
 
-  // ---------- Actions ----------
+  // ---------- Actions (with Poki Commercial & Rewarded Breaks) ----------
   function captureBestForLevel(index) {
     const save = engine.getSaveData();
     const { bestTimes } = getDifficultyRecords(save, activeDifficulty());
@@ -7859,40 +8603,134 @@ function init() {
     prevBestTimeForAttempt = Number.isFinite(bt) ? bt : null;
   }
 
-  function startNewGameWithTracking() {
-    lastRunTimes = [];
-    lastRunLanterns = [];
-    captureBestForLevel(0);
+  async function runWithCommercialBreak(actionFn) {
+    if (adActionBusy || poki.isInAdBreak()) return;
+    adActionBusy = true;
     clearInputs();
-    engine.startNewGame();
+    try {
+      await poki.commercialBreak({
+        onStart: () => clearInputs(),
+        onEnd: () => clearInputs(),
+      });
+      actionFn();
+    } finally {
+      adActionBusy = false;
+    }
+  }
+
+  function startNewGameWithTracking() {
+    runWithCommercialBreak(() => {
+      lastRunTimes = [];
+      lastRunLanterns = [];
+      captureBestForLevel(0);
+      clearInputs();
+      engine.startNewGame();
+    });
   }
 
   function startLevelWithTracking(index) {
-    captureBestForLevel(index);
-    clearInputs();
-    engine.startLevel(index);
+    runWithCommercialBreak(() => {
+      captureBestForLevel(index);
+      clearInputs();
+      engine.startLevel(index);
+    });
   }
 
   function nextLevelWithTracking() {
-    const snap = engine.getSnapshot();
-    const nextIdx = (snap.levelIndex ?? 0) + 1;
-    captureBestForLevel(nextIdx);
-    clearInputs();
-    engine.nextLevel();
+    runWithCommercialBreak(() => {
+      const snap = engine.getSnapshot();
+      const nextIdx = (snap.levelIndex ?? 0) + 1;
+      captureBestForLevel(nextIdx);
+      clearInputs();
+      engine.nextLevel();
+    });
   }
 
   function restartLevelWithTracking() {
-    const snap = engine.getSnapshot();
-    captureBestForLevel(snap.levelIndex ?? 0);
-    pendingJumpPressed = false;
-    pendingDashPressed = false;
-    engine.restartLevel({ keepCheckpoint: false });
+    runWithCommercialBreak(() => {
+      const snap = engine.getSnapshot();
+      captureBestForLevel(snap.levelIndex ?? 0);
+      pendingJumpPressed = false;
+      pendingDashPressed = false;
+      engine.restartLevel({ keepCheckpoint: false });
+    });
+  }
+
+  async function handleRewardUnlockNext() {
+    if (adActionBusy || poki.isInAdBreak()) return;
+    adActionBusy = true;
+    clearInputs();
+    try {
+      const granted = await poki.rewardedBreak();
+      if (granted && typeof engine.unlockNextLevel === 'function') {
+        const res = engine.unlockNextLevel();
+        if (res?.unlocked) {
+          renderLevelSelect(engine.getSaveData());
+          syncRewardButtons(engine.getSnapshot());
+          showToast(`Level ${res.unlockedLevel + 1} unlocked!`);
+        }
+      } else {
+        showToast('Ad unavailable right now');
+      }
+    } finally {
+      adActionBusy = false;
+    }
+  }
+
+  async function handleRewardShield() {
+    if (adActionBusy || poki.isInAdBreak()) return;
+    const beforeSnap = engine.getSnapshot();
+    const curShields = Number.isFinite(beforeSnap.shields) ? beforeSnap.shields : (beforeSnap.player?.shields ?? 0);
+    if (curShields >= 1) {
+      showToast('Shield already active!');
+      return;
+    }
+    adActionBusy = true;
+    clearInputs();
+    try {
+      const granted = await poki.rewardedBreak();
+      if (granted && typeof engine.grantShield === 'function') {
+        const added = engine.grantShield(1);
+        const snap = engine.getSnapshot();
+        syncHud(snap);
+        syncRewardButtons(snap);
+        showToast(added ? 'Lantern Shield active!' : 'Shield already active!');
+      } else {
+        showToast('Ad unavailable right now');
+      }
+    } finally {
+      adActionBusy = false;
+    }
+  }
+
+  async function handleRewardSkip() {
+    if (adActionBusy || poki.isInAdBreak()) return;
+    adActionBusy = true;
+    clearInputs();
+    try {
+      const granted = await poki.rewardedBreak();
+      if (granted && typeof engine.skipLevel === 'function') {
+        const skipped = engine.skipLevel();
+        if (skipped) {
+          const snap = engine.getSnapshot();
+          captureBestForLevel(snap.levelIndex ?? 0);
+          syncOverlayState(snap);
+          syncHud(snap);
+          showToast(`Skipped to ${snap.levelName}!`);
+        }
+      } else {
+        showToast('Ad unavailable right now');
+      }
+    } finally {
+      adActionBusy = false;
+    }
   }
 
   function wireButton(el, handler) {
     if (!el) return;
     el.addEventListener('click', (e) => {
       e.currentTarget.blur();
+      if (poki.isInAdBreak() || adActionBusy) return;
       unlockAudio();
       handler(e);
     });
@@ -7903,6 +8741,7 @@ function init() {
     startNewGameWithTracking();
   });
   wireButton(btnTitleMute, toggleMute);
+  wireButton(btnUnlockNext, handleRewardUnlockNext);
 
   wireButton(btnHudMute, toggleMute);
   wireButton(btnHudRestart, () => {
@@ -7920,6 +8759,8 @@ function init() {
     audio.play('ui_click');
     restartLevelWithTracking();
   });
+  wireButton(btnRewardShield, handleRewardShield);
+  wireButton(btnRewardSkip, handleRewardSkip);
   wireButton(btnPauseMute, toggleMute);
   wireButton(btnPauseTitle, () => {
     audio.play('ui_click');
@@ -7953,13 +8794,14 @@ function init() {
 
   // ---------- Keyboard Events ----------
   function onKeyDown(e) {
-    unlockAudio();
     const code = normalizeCode(e);
-    const state = engine.getState();
-
     if (PREVENT_SCROLL_KEYS.has(code)) {
       e.preventDefault();
     }
+    if (poki.isInAdBreak() || adActionBusy) return;
+
+    unlockAudio();
+    const state = engine.getState();
 
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -8110,6 +8952,7 @@ function init() {
 
     cluster.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (poki.isInAdBreak() || adActionBusy) return;
       if (e.pointerType === 'touch') lastPointerWasTouch = true;
       unlockAudio();
       if (activeTouches.has(e.pointerId)) return;
@@ -8126,6 +8969,7 @@ function init() {
     });
 
     cluster.addEventListener('pointermove', (e) => {
+      if (poki.isInAdBreak() || adActionBusy) return;
       const entry = activeTouches.get(e.pointerId);
       if (!entry) return;
       const nextAction = findTouchActionAt(e.clientX, e.clientY, entry.allowedActions);
@@ -8161,6 +9005,7 @@ function init() {
 
   function onBlur() {
     clearInputs();
+    poki.gameplayStop();
     if (engine.getState() === GAME_STATES.PLAYING) {
       engine.setPaused(true);
     }
@@ -8169,6 +9014,7 @@ function init() {
   function onVisibilityChange() {
     if (document.hidden) {
       clearInputs();
+      poki.gameplayStop();
       if (engine.getState() === GAME_STATES.PLAYING) {
         engine.setPaused(true);
       }
@@ -8197,7 +9043,7 @@ function init() {
     if (disposed) return;
     const rawDt = (now - lastTime) / 1000;
     lastTime = now;
-    const dt = clampDt(rawDt);
+    const dt = poki.isInAdBreak() ? 0 : clampDt(rawDt);
 
     pollGamepad(engine.getState());
     const input = engine.getState() === GAME_STATES.PLAYING ? readInputFrame() : GameEngine.DEFAULT_INPUT;
@@ -8216,6 +9062,7 @@ function init() {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    window.clearTimeout(toastTimer);
     window.cancelAnimationFrame(rafId);
     if (resizeObserver) resizeObserver.disconnect();
     window.removeEventListener('keydown', onKeyDown);
@@ -8224,19 +9071,21 @@ function init() {
     window.removeEventListener('blur', onBlur);
     window.removeEventListener('pointerdown', onFirstPointerDown);
     document.removeEventListener('visibilitychange', onVisibilityChange);
+    poki.gameplayStop();
     renderer.dispose();
     audio.dispose();
   }
 
   window.addEventListener('pagehide', dispose, { once: true });
 
-  // Initial paint
+  // Initial paint + notify Poki loading finished once first frame renders
   syncMuteUI();
   handleResize();
   engine.step(FIXED_DT * 0, GameEngine.DEFAULT_INPUT);
   const initialSnap = engine.getSnapshot();
   syncOverlayState(initialSnap);
   renderer.render(initialSnap);
+  poki.gameLoadingFinished();
   rafId = window.requestAnimationFrame(frame);
 }
 

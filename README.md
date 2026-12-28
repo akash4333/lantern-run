@@ -33,14 +33,27 @@ A crisp, atmospheric 2D twilight precision platformer built with zero external d
 
 Touch controls appear automatically on mobile/coarse-pointer screens, and standard gamepads are supported automatically.
 
+## Poki SDK v2 Integration
+
+Lantern Run includes an adblock-safe `PokiAdapter` (`src/poki.js`) for Poki.com deployment:
+
+- **Lifecycle hooks**: non-blocking `PokiSDK.init()`, one-time `gameLoadingFinished()`, and strict non-duplicate `gameplayStart()` / `gameplayStop()` across play, pause, death/respawn, clear, victory, blur, and tab switches.
+- **Commercial breaks**: triggered on natural transitions back into gameplay (`Next Level`, `Replay Level`, `Play Again`, `Restart Level`, and re-entering levels from Title after the first play) — never on initial launch or right after a rewarded break.
+- **Optional rewarded ads**:
+  - **Unlock Next** (Title screen) — unlocks the next locked level.
+  - **Lantern Shield** (Pause menu) — grants a protective ward that absorbs 1 spike or wisp hit.
+  - **Skip Level** (Pause menu) — advances immediately to the next level.
+- **Audio & input safety**: separate ad-mute state silences both dry and echo SFX during ad breaks without overwriting player mute/volume preferences, locks keyboard/touch/gamepad input while ads play, and degrades silently if `PokiSDK` is blocked or unavailable.
+
 ## Local Development & Tests
 
 ```bash
-# Run the full unit, physics, reachability, audio, renderer & 32k-frame fuzz test suite
+# Run the full unit, physics, reachability, audio, renderer, Poki & fuzz test suite
 npm test
 
-# Bundle into a single self-contained HTML file (dist/lantern-run.html)
+# Bundle into a single HTML file (dist/lantern-run.html)
 npm run build
 ```
 
 You can also open `dist/lantern-run.html` directly in any modern browser without a server.
+

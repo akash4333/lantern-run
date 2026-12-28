@@ -11,6 +11,7 @@ import { LEVELS } from './levels.js';
 import { GameEngine } from './engine.js';
 import { GameRenderer } from './renderer.js';
 import { AudioEngine } from './audio.js';
+import { PokiAdapter } from './poki.js';
 
 const AUDIO_STORAGE_KEY = 'lantern_run_audio_v1';
 const DEFAULT_VOLUME = 0.75;
@@ -107,10 +108,30 @@ function getDifficultyRecords(saveData, diffId) {
   };
 }
 
+function isDebugMode() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('debug') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function detectTouchCapable() {
+  try {
+    return (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) || 'ontouchstart' in window;
+  } catch {
+    return false;
+  }
+}
+
 function init() {
   const root = document.getElementById('game-root');
   const canvas = document.getElementById('game-canvas');
   if (!root || !canvas) return;
+
+  // Tablet / touch detection for guaranteed on-screen controls
+  root.dataset.touch = detectTouchCapable() ? 'true' : 'false';
 
   // HUD elements
   const hud = document.getElementById('hud');
@@ -120,6 +141,7 @@ function init() {
   const hudLanterns = document.getElementById('hud-lanterns');
   const hudTimer = document.getElementById('hud-timer');
   const hudDeaths = document.getElementById('hud-deaths');
+  const hudShield = document.getElementById('hud-shield');
   const hudDash = document.getElementById('hud-dash');
   const btnHudMute = document.getElementById('btn-hud-mute');
   const btnHudRestart = document.getElementById('btn-hud-restart');
@@ -130,11 +152,13 @@ function init() {
   const overlayPaused = document.getElementById('overlay-paused');
   const overlayClear = document.getElementById('overlay-clear');
   const overlayVictory = document.getElementById('overlay-victory');
+  const toastEl = document.getElementById('toast');
 
   // Title controls
   const btnPlay = document.getElementById('btn-play');
   const btnTitleMute = document.getElementById('btn-title-mute');
   const titleMuteLabel = document.getElementById('title-mute-label');
+  const btnUnlockNext = document.getElementById('btn-unlock-next');
   const titleDifficultyEl = document.getElementById('title-difficulty');
   const titleDifficultyTagline = document.getElementById('title-difficulty-tagline');
   const levelSelectEl = document.getElementById('level-select');
@@ -147,6 +171,9 @@ function init() {
   const pauseDifficultyNote = document.getElementById('pause-difficulty-note');
   const btnResume = document.getElementById('btn-resume');
   const btnPauseRestart = document.getElementById('btn-pause-restart');
+  const btnRewardShield = document.getElementById('btn-reward-shield');
+  const rewardShieldLabel = document.getElementById('reward-shield-label');
+  const btnRewardSkip = document.getElementById('btn-reward-skip');
   const btnPauseMute = document.getElementById('btn-pause-mute');
   const btnPauseTitle = document.getElementById('btn-pause-title');
 
@@ -173,6 +200,7 @@ function init() {
   const btnVictoryTitle = document.getElementById('btn-victory-title');
 
   // Touch clusters
+  const touchControlsEl = document.getElementById('touch-controls');
   const touchClusters = Array.from(document.querySelectorAll('.touch-cluster'));
   const touchButtonsByAction = new Map();
   for (const btn of document.querySelectorAll('[data-touch-action]')) {
@@ -180,10 +208,45 @@ function init() {
     if (action) touchButtonsByAction.set(action, btn);
   }
 
+  // Suppress context menus on canvas & touch pads
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  if (touchControlsEl) {
+    touchControlsEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
   const storage = getSafeStorage();
   const audioPrefs = loadAudioPrefs(storage);
   const audio = new AudioEngine({ muted: audioPrefs.muted, volume: audioPrefs.volume });
   const renderer = new GameRenderer(canvas);
+
+  let toastTimer = 0;
+  function showToast(msg, durationMs = 2400) {
+    if (!toastEl || !msg) return;
+    window.clearTimeout(toastTimer);
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    toastTimer = window.setTimeout(() => {
+      toastEl.hidden = true;
+    }, durationMs);
+  }
+
+  // Poki SDK v2 integration (non-blocking, adblock-safe)
+  let adActionBusy = false;
+  const poki = new PokiAdapter({
+    onAdMuteChange(adMuted) {
+      if (typeof audio.setAdMuted === 'function') {
+        audio.setAdMuted(adMuted);
+      }
+    },
+    onAdStateChange(inAd) {
+      root.dataset.ad = inAd ? 'true' : 'false';
+      if (inAd) {
+        clearInputs();
+      }
+    },
+  });
+  // Fire init non-blocking so game opens immediately even if SDK is blocked
+  poki.init();
 
   // Subtle touch-only haptics (safe no-op on desktop / unsupported browsers)
   let lastPointerWasTouch =
@@ -205,6 +268,7 @@ function init() {
   let lastLevelIndex = -1;
   let lastRunTimes = [];
   let lastRunLanterns = [];
+  let wasPlayerDead = false;
 
   const engine = new GameEngine({
     levels: LEVELS,
@@ -218,8 +282,12 @@ function init() {
         haptic(10);
       } else if (type === 'bounce') {
         haptic(14);
+      } else if (type === 'shield_break') {
+        haptic([12, 24, 14]);
+        showToast('Shield absorbed the hit!', 1800);
       } else if (type === 'death') {
         haptic(22);
+        poki.gameplayStop();
       } else if (type === 'level_clear' || type === 'victory') {
         haptic([16, 36, 22]);
         const snap = engine.getSnapshot();
@@ -231,17 +299,24 @@ function init() {
     },
   });
 
-  // Read-only debug handle for automated QA verification.
-  Object.defineProperty(window, '__LANTERN_RUN__', {
-    value: Object.freeze({
-      getState: () => engine.getState(),
-      getSnapshot: () => engine.getSnapshot(),
-      getSaveData: () => engine.getSaveData(),
-      getDifficulty: () => (typeof engine.getDifficulty === 'function' ? engine.getDifficulty() : DEFAULT_DIFFICULTY),
-    }),
-    configurable: false,
-    writable: false,
-  });
+  // Gate read-only debug handle behind ?debug=1 for clean Poki production builds.
+  if (isDebugMode()) {
+    Object.defineProperty(window, '__LANTERN_RUN__', {
+      value: Object.freeze({
+        getState: () => engine.getState(),
+        getSnapshot: () => engine.getSnapshot(),
+        getSaveData: () => engine.getSaveData(),
+        getDifficulty: () => (typeof engine.getDifficulty === 'function' ? engine.getDifficulty() : DEFAULT_DIFFICULTY),
+        getPokiState: () => ({
+          available: poki.isAvailable(),
+          inAdBreak: poki.isInAdBreak(),
+          gameplayActive: poki.isGameplayActive(),
+        }),
+      }),
+      configurable: false,
+      writable: false,
+    });
+  }
 
   function activeDifficulty() {
     if (typeof engine.getDifficulty === 'function') {
@@ -342,6 +417,7 @@ function init() {
       btn.setAttribute('title', meta.tagline);
       btn.addEventListener('click', (e) => {
         e.currentTarget.blur();
+        if (poki.isInAdBreak() || adActionBusy) return;
         unlockAudio();
         if (activeDifficulty() !== id) {
           audio.play('ui_click');
@@ -397,9 +473,33 @@ function init() {
   buildDifficultyGroup(titleDifficultyEl);
   buildDifficultyGroup(pauseDifficultyEl);
 
+  // ---------- Rewarded UI State ----------
+  function syncRewardButtons(snap) {
+    const save = engine.getSaveData();
+    const unlockedLevel = Number.isFinite(save?.unlockedLevel) ? save.unlockedLevel : 0;
+    const allUnlocked = unlockedLevel >= LEVELS.length - 1;
+    if (btnUnlockNext) {
+      btnUnlockNext.hidden = allUnlocked;
+    }
+
+    const shields = Number.isFinite(snap?.shields) ? snap.shields : (snap?.player?.shields ?? 0);
+    if (btnRewardShield) {
+      const hasShield = shields >= 1;
+      btnRewardShield.disabled = hasShield;
+      if (rewardShieldLabel) {
+        rewardShieldLabel.textContent = hasShield ? 'Shield Active' : 'Lantern Shield';
+      }
+    }
+
+    if (btnRewardSkip) {
+      const isLast = (snap?.levelIndex ?? 0) >= LEVELS.length - 1;
+      btnRewardSkip.hidden = isLast;
+    }
+  }
+
   // ---------- Input Tracking (Last-Input-Wins Horizontal Priority) ----------
   const heldKeys = new Set();
-  const activeTouches = new Map(); // pointerId -> { action, allowedActions }
+  const activeTouches = new Map();
   const touchCounts = { left: 0, right: 0, down: 0, jump: 0, dash: 0 };
   let pendingJumpPressed = false;
   let pendingDashPressed = false;
@@ -453,6 +553,7 @@ function init() {
   }
 
   function pollGamepad(state) {
+    if (poki.isInAdBreak() || adActionBusy) return;
     let gp = null;
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
@@ -549,6 +650,11 @@ function init() {
   }
 
   function readInputFrame() {
+    if (poki.isInAdBreak() || adActionBusy) {
+      pendingJumpPressed = false;
+      pendingDashPressed = false;
+      return GameEngine.DEFAULT_INPUT;
+    }
     const left = anyHeld(KEY_LEFT) || touchCounts.left > 0 || padState.left;
     const right = anyHeld(KEY_RIGHT) || touchCounts.right > 0 || padState.right;
     let moveDir = 0;
@@ -589,6 +695,7 @@ function init() {
     timer: '',
     deaths: '',
     dashReady: null,
+    shields: null,
   };
 
   function renderLevelSelect(saveData) {
@@ -747,6 +854,7 @@ function init() {
     const timerStr = formatTime(snap.levelTime ?? 0);
     const deathsStr = String(snap.deaths ?? 0);
     const dashReady = Boolean(snap.player?.canDash);
+    const shields = Number.isFinite(snap.shields) ? snap.shields : (snap.player?.shields ?? 0);
 
     if (hudCache.levelNum !== numStr) {
       hudLevelNum.textContent = numStr;
@@ -779,10 +887,26 @@ function init() {
       hudDash.setAttribute('aria-label', dashReady ? 'Dash ready' : 'Dash spent');
       hudCache.dashReady = dashReady;
     }
+    if (hudShield && hudCache.shields !== shields) {
+      hudShield.hidden = shields <= 0;
+      hudCache.shields = shields;
+    }
   }
 
   function syncOverlayState(snap) {
     const st = snap.state;
+    const playerDead = Boolean(snap.player?.dead);
+
+    // Keep Poki gameplayStart/Stop synced with post-death respawn inside PLAYING
+    if (st === GAME_STATES.PLAYING) {
+      if (wasPlayerDead && !playerDead && !poki.isInAdBreak()) {
+        poki.gameplayStart();
+      }
+      wasPlayerDead = playerDead;
+    } else {
+      wasPlayerDead = false;
+    }
+
     if (st === currentUiState && snap.levelIndex === lastLevelIndex) return;
 
     const prevState = currentUiState;
@@ -795,6 +919,9 @@ function init() {
       if (st !== GAME_STATES.PLAYING) {
         pendingJumpPressed = false;
         pendingDashPressed = false;
+        poki.gameplayStop();
+      } else if (!playerDead && !poki.isInAdBreak()) {
+        poki.gameplayStart();
       }
       if (prevState === GAME_STATES.PLAYING && st !== GAME_STATES.PLAYING) {
         clearInputs();
@@ -808,6 +935,7 @@ function init() {
     overlayVictory.hidden = st !== GAME_STATES.VICTORY;
 
     syncDifficultyUI(snap);
+    syncRewardButtons(snap);
 
     if (st === GAME_STATES.PAUSED) {
       pauseLevelLabel.textContent = `${(snap.levelIndex ?? 0) + 1} · ${snap.levelName || ''}`;
@@ -823,7 +951,7 @@ function init() {
     }
   }
 
-  // ---------- Actions ----------
+  // ---------- Actions (with Poki Commercial & Rewarded Breaks) ----------
   function captureBestForLevel(index) {
     const save = engine.getSaveData();
     const { bestTimes } = getDifficultyRecords(save, activeDifficulty());
@@ -831,40 +959,134 @@ function init() {
     prevBestTimeForAttempt = Number.isFinite(bt) ? bt : null;
   }
 
-  function startNewGameWithTracking() {
-    lastRunTimes = [];
-    lastRunLanterns = [];
-    captureBestForLevel(0);
+  async function runWithCommercialBreak(actionFn) {
+    if (adActionBusy || poki.isInAdBreak()) return;
+    adActionBusy = true;
     clearInputs();
-    engine.startNewGame();
+    try {
+      await poki.commercialBreak({
+        onStart: () => clearInputs(),
+        onEnd: () => clearInputs(),
+      });
+      actionFn();
+    } finally {
+      adActionBusy = false;
+    }
+  }
+
+  function startNewGameWithTracking() {
+    runWithCommercialBreak(() => {
+      lastRunTimes = [];
+      lastRunLanterns = [];
+      captureBestForLevel(0);
+      clearInputs();
+      engine.startNewGame();
+    });
   }
 
   function startLevelWithTracking(index) {
-    captureBestForLevel(index);
-    clearInputs();
-    engine.startLevel(index);
+    runWithCommercialBreak(() => {
+      captureBestForLevel(index);
+      clearInputs();
+      engine.startLevel(index);
+    });
   }
 
   function nextLevelWithTracking() {
-    const snap = engine.getSnapshot();
-    const nextIdx = (snap.levelIndex ?? 0) + 1;
-    captureBestForLevel(nextIdx);
-    clearInputs();
-    engine.nextLevel();
+    runWithCommercialBreak(() => {
+      const snap = engine.getSnapshot();
+      const nextIdx = (snap.levelIndex ?? 0) + 1;
+      captureBestForLevel(nextIdx);
+      clearInputs();
+      engine.nextLevel();
+    });
   }
 
   function restartLevelWithTracking() {
-    const snap = engine.getSnapshot();
-    captureBestForLevel(snap.levelIndex ?? 0);
-    pendingJumpPressed = false;
-    pendingDashPressed = false;
-    engine.restartLevel({ keepCheckpoint: false });
+    runWithCommercialBreak(() => {
+      const snap = engine.getSnapshot();
+      captureBestForLevel(snap.levelIndex ?? 0);
+      pendingJumpPressed = false;
+      pendingDashPressed = false;
+      engine.restartLevel({ keepCheckpoint: false });
+    });
+  }
+
+  async function handleRewardUnlockNext() {
+    if (adActionBusy || poki.isInAdBreak()) return;
+    adActionBusy = true;
+    clearInputs();
+    try {
+      const granted = await poki.rewardedBreak();
+      if (granted && typeof engine.unlockNextLevel === 'function') {
+        const res = engine.unlockNextLevel();
+        if (res?.unlocked) {
+          renderLevelSelect(engine.getSaveData());
+          syncRewardButtons(engine.getSnapshot());
+          showToast(`Level ${res.unlockedLevel + 1} unlocked!`);
+        }
+      } else {
+        showToast('Ad unavailable right now');
+      }
+    } finally {
+      adActionBusy = false;
+    }
+  }
+
+  async function handleRewardShield() {
+    if (adActionBusy || poki.isInAdBreak()) return;
+    const beforeSnap = engine.getSnapshot();
+    const curShields = Number.isFinite(beforeSnap.shields) ? beforeSnap.shields : (beforeSnap.player?.shields ?? 0);
+    if (curShields >= 1) {
+      showToast('Shield already active!');
+      return;
+    }
+    adActionBusy = true;
+    clearInputs();
+    try {
+      const granted = await poki.rewardedBreak();
+      if (granted && typeof engine.grantShield === 'function') {
+        const added = engine.grantShield(1);
+        const snap = engine.getSnapshot();
+        syncHud(snap);
+        syncRewardButtons(snap);
+        showToast(added ? 'Lantern Shield active!' : 'Shield already active!');
+      } else {
+        showToast('Ad unavailable right now');
+      }
+    } finally {
+      adActionBusy = false;
+    }
+  }
+
+  async function handleRewardSkip() {
+    if (adActionBusy || poki.isInAdBreak()) return;
+    adActionBusy = true;
+    clearInputs();
+    try {
+      const granted = await poki.rewardedBreak();
+      if (granted && typeof engine.skipLevel === 'function') {
+        const skipped = engine.skipLevel();
+        if (skipped) {
+          const snap = engine.getSnapshot();
+          captureBestForLevel(snap.levelIndex ?? 0);
+          syncOverlayState(snap);
+          syncHud(snap);
+          showToast(`Skipped to ${snap.levelName}!`);
+        }
+      } else {
+        showToast('Ad unavailable right now');
+      }
+    } finally {
+      adActionBusy = false;
+    }
   }
 
   function wireButton(el, handler) {
     if (!el) return;
     el.addEventListener('click', (e) => {
       e.currentTarget.blur();
+      if (poki.isInAdBreak() || adActionBusy) return;
       unlockAudio();
       handler(e);
     });
@@ -875,6 +1097,7 @@ function init() {
     startNewGameWithTracking();
   });
   wireButton(btnTitleMute, toggleMute);
+  wireButton(btnUnlockNext, handleRewardUnlockNext);
 
   wireButton(btnHudMute, toggleMute);
   wireButton(btnHudRestart, () => {
@@ -892,6 +1115,8 @@ function init() {
     audio.play('ui_click');
     restartLevelWithTracking();
   });
+  wireButton(btnRewardShield, handleRewardShield);
+  wireButton(btnRewardSkip, handleRewardSkip);
   wireButton(btnPauseMute, toggleMute);
   wireButton(btnPauseTitle, () => {
     audio.play('ui_click');
@@ -925,13 +1150,14 @@ function init() {
 
   // ---------- Keyboard Events ----------
   function onKeyDown(e) {
-    unlockAudio();
     const code = normalizeCode(e);
-    const state = engine.getState();
-
     if (PREVENT_SCROLL_KEYS.has(code)) {
       e.preventDefault();
     }
+    if (poki.isInAdBreak() || adActionBusy) return;
+
+    unlockAudio();
+    const state = engine.getState();
 
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -1082,6 +1308,7 @@ function init() {
 
     cluster.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (poki.isInAdBreak() || adActionBusy) return;
       if (e.pointerType === 'touch') lastPointerWasTouch = true;
       unlockAudio();
       if (activeTouches.has(e.pointerId)) return;
@@ -1098,6 +1325,7 @@ function init() {
     });
 
     cluster.addEventListener('pointermove', (e) => {
+      if (poki.isInAdBreak() || adActionBusy) return;
       const entry = activeTouches.get(e.pointerId);
       if (!entry) return;
       const nextAction = findTouchActionAt(e.clientX, e.clientY, entry.allowedActions);
@@ -1133,6 +1361,7 @@ function init() {
 
   function onBlur() {
     clearInputs();
+    poki.gameplayStop();
     if (engine.getState() === GAME_STATES.PLAYING) {
       engine.setPaused(true);
     }
@@ -1141,6 +1370,7 @@ function init() {
   function onVisibilityChange() {
     if (document.hidden) {
       clearInputs();
+      poki.gameplayStop();
       if (engine.getState() === GAME_STATES.PLAYING) {
         engine.setPaused(true);
       }
@@ -1169,7 +1399,7 @@ function init() {
     if (disposed) return;
     const rawDt = (now - lastTime) / 1000;
     lastTime = now;
-    const dt = clampDt(rawDt);
+    const dt = poki.isInAdBreak() ? 0 : clampDt(rawDt);
 
     pollGamepad(engine.getState());
     const input = engine.getState() === GAME_STATES.PLAYING ? readInputFrame() : GameEngine.DEFAULT_INPUT;
@@ -1188,6 +1418,7 @@ function init() {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    window.clearTimeout(toastTimer);
     window.cancelAnimationFrame(rafId);
     if (resizeObserver) resizeObserver.disconnect();
     window.removeEventListener('keydown', onKeyDown);
@@ -1196,19 +1427,21 @@ function init() {
     window.removeEventListener('blur', onBlur);
     window.removeEventListener('pointerdown', onFirstPointerDown);
     document.removeEventListener('visibilitychange', onVisibilityChange);
+    poki.gameplayStop();
     renderer.dispose();
     audio.dispose();
   }
 
   window.addEventListener('pagehide', dispose, { once: true });
 
-  // Initial paint
+  // Initial paint + notify Poki loading finished once first frame renders
   syncMuteUI();
   handleResize();
   engine.step(FIXED_DT * 0, GameEngine.DEFAULT_INPUT);
   const initialSnap = engine.getSnapshot();
   syncOverlayState(initialSnap);
   renderer.render(initialSnap);
+  poki.gameLoadingFinished();
   rafId = window.requestAnimationFrame(frame);
 }
 

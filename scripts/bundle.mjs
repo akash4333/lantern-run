@@ -13,8 +13,13 @@ const MODULE_ORDER = [
   './src/engine.js',
   './src/audio.js',
   './src/renderer.js',
+  './src/poki.js',
   './src/main.js',
 ];
+
+const ALLOWED_EXTERNAL_URLS = new Set([
+  'https://game-cdn.poki.com/scripts/v2/poki-sdk.js',
+]);
 
 const OUTPUT_PATHS = [
   path.join(ROOT, 'dist', 'lantern-run.html'),
@@ -398,9 +403,17 @@ ${moduleEntries.join('\n\n')}
   }
   html = html.replace(scriptRegex, () => `<script>\n${safeJsForHtml}\n</script>`);
 
-  // Verify no local external references remain.
+  // Verify no local relative references remain.
   if (/(?:src|href)=["']\.\//i.test(html)) {
     throw new Error('Bundled HTML still contains unresolved relative src/href references!');
+  }
+
+  // Verify only the official Poki SDK v2 external URL is referenced.
+  const extMatches = [...html.matchAll(/(?:src|href)=["'](https?:\/\/[^"']+)["']/gi)];
+  for (const m of extMatches) {
+    if (!ALLOWED_EXTERNAL_URLS.has(m[1])) {
+      throw new Error(`Bundled HTML contains disallowed external URL: ${m[1]}`);
+    }
   }
 
   for (const outPath of OUTPUT_PATHS) {

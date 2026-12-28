@@ -250,9 +250,19 @@ export class GameRenderer {
       this._drawWisp(ctx, wisps[i], theme, t, i);
     }
 
-    // 15. Player traveler (trail -> scarf -> body)
+    // 15. Player traveler (trail -> scarf -> body -> optional shield aura)
     if (snapshot.player) {
-      this._drawPlayer(ctx, snapshot.player, theme, t, solids, oneWays, movingPlatforms, crumbling);
+      this._drawPlayer(
+        ctx,
+        snapshot.player,
+        theme,
+        t,
+        solids,
+        oneWays,
+        movingPlatforms,
+        crumbling,
+        snapshot.shields
+      );
     }
 
     // 16. Particles
@@ -1461,7 +1471,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  _drawPlayer(ctx, p, theme, t, solids, oneWays, movingPlatforms, crumbling) {
+  _drawPlayer(ctx, p, theme, t, solids, oneWays, movingPlatforms, crumbling, snapshotShields = 0) {
     // 1. Dash afterimage trail (always draw if present so fade persists briefly)
     const trail = Array.isArray(p.trail) ? p.trail : [];
     for (let i = 0; i < trail.length; i++) {
@@ -1666,6 +1676,61 @@ export class GameRenderer {
     ctx.fill();
 
     ctx.restore();
+
+    // 6. Optional Lantern Shield ward aura (rendered un-squashed so it stays serene & crisp)
+    const activeShields = Number.isFinite(p.shields)
+      ? p.shields
+      : Number.isFinite(snapshotShields)
+      ? snapshotShields
+      : 0;
+    if (activeShields > 0) {
+      const scx = footCX;
+      const scy = p.y + h * 0.48;
+      const pulse = 1 + Math.sin(t * 4.2) * 0.055;
+      const baseR = Math.max(w, h) * 0.72 * pulse;
+
+      ctx.save();
+      // Soft radial translucent ward dome
+      const dome = ctx.createRadialGradient(scx, scy, baseR * 0.35, scx, scy, baseR * 1.15);
+      dome.addColorStop(0, 'rgba(130, 238, 255, 0)');
+      dome.addColorStop(0.7, 'rgba(130, 238, 255, 0.14)');
+      dome.addColorStop(0.92, 'rgba(255, 224, 138, 0.28)');
+      dome.addColorStop(1, 'rgba(255, 224, 138, 0)');
+      ctx.fillStyle = dome;
+      ctx.beginPath();
+      ctx.arc(scx, scy, baseR * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp outer golden-cyan aura ring
+      ctx.strokeStyle = 'rgba(148, 240, 255, 0.78)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(scx, scy, baseR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Delicate rotating warm gold arc accent
+      ctx.strokeStyle = 'rgba(255, 226, 130, 0.85)';
+      ctx.lineWidth = 2.0;
+      const arcStart = t * 1.6;
+      ctx.beginPath();
+      ctx.arc(scx, scy, baseR + 2.2, arcStart, arcStart + Math.PI * 0.45);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(scx, scy, baseR + 2.2, arcStart + Math.PI, arcStart + Math.PI * 1.45);
+      ctx.stroke();
+
+      // Two tiny orbiting glint sparks
+      for (let i = 0; i < 2; i++) {
+        const ang = t * 2.1 + i * Math.PI;
+        const gx = scx + Math.cos(ang) * (baseR + 2.2);
+        const gy = scy + Math.sin(ang) * (baseR + 2.2);
+        ctx.fillStyle = i === 0 ? '#fff7d6' : '#baf6ff';
+        ctx.beginPath();
+        ctx.arc(gx, gy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   _drawParticles(ctx, particles) {
